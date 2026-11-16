@@ -127,17 +127,25 @@
     return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
   }
 
-  // Same scheme YouTube's web client uses: SHA1("<ts> <SAPISID> <origin>") per cookie variant.
+  // The header YouTube's own web client sends, built the same way: per cookie variant,
+  // "<label> <ts>_<SHA1 of '<user> <ts> <cookie> <origin>'>_u". The signed-in user's session id
+  // (ytcfg's USER_SESSION_ID, the "_u") ties the hash to the account; YouTube turns hashes
+  // without it away as "You must be signed in". Without that id (as on older pages), the user
+  // part and the "_u" are left out. SAPISIDHASH falls back to the 3P cookie, as YouTube's does.
   async function authHeader() {
     const ts = Math.floor(Date.now() / 1000);
+    const user = cfg('USER_SESSION_ID');
+    const bound = user != null;
     const parts = [];
-    for (const [cookie, label] of [
-      ['SAPISID', 'SAPISIDHASH'],
-      ['__Secure-1PAPISID', 'SAPISID1PHASH'],
-      ['__Secure-3PAPISID', 'SAPISID3PHASH'],
+    for (const [label, cookies] of [
+      ['SAPISIDHASH', ['SAPISID', '__Secure-3PAPISID']],
+      ['SAPISID1PHASH', ['__Secure-1PAPISID']],
+      ['SAPISID3PHASH', ['__Secure-3PAPISID']],
     ]) {
-      const value = getCookie(cookie);
-      if (value) parts.push(`${label} ${ts}_${await sha1Hex(`${ts} ${value} ${location.origin}`)}`);
+      const value = cookies.map(getCookie).find(Boolean);
+      if (!value) continue;
+      const hash = await sha1Hex(`${bound ? `${user} ` : ''}${ts} ${value} ${location.origin}`);
+      parts.push(`${label} ${ts}_${hash}${bound ? '_u' : ''}`);
     }
     return parts.join(' ');
   }

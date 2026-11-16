@@ -91,7 +91,7 @@ The only permission is `storage` (for the settings). Nothing is sent anywhere ex
 
 ## If it breaks
 
-YouTube changes its internals from time to time. If the grid says it "doesn't recognise" the response, open DevTools → Console on YouTube: the raw response is logged under `[Playlist Multi-Save]`, and the parser in `parsePlaylists()` probably needs to be updated to match. If the **Save+** button goes missing, the selectors in `ensureButton()` need updating. If covers stop showing (placeholders everywhere), `collectThumbnails()` needs updating; saving still works without them.
+YouTube changes its internals from time to time. If the grid says it "doesn't recognise" the response, open DevTools → Console on YouTube: the raw response is logged under `[Playlist Multi-Save]`, and the parser in `parsePlaylists()` probably needs to be updated to match. If the **Save+** button goes missing, the selectors in `ensureButton()` need updating. If covers stop showing (placeholders everywhere), `collectThumbnails()` needs updating; saving still works without them. If it says you must be signed in while you are, YouTube has changed how its requests are signed: `authHeader()` builds the same `Authorization` header as YouTube's own web client, so compare it with the one YouTube's requests send (DevTools → Network → any `youtubei` request).
 
 ## Source and license
 
