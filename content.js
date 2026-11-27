@@ -129,9 +129,8 @@
 
   // The header YouTube's own web client sends, built the same way: per cookie variant,
   // "<label> <ts>_<SHA1 of '<user> <ts> <cookie> <origin>'>_u". The signed-in user's session id
-  // (ytcfg's USER_SESSION_ID, the "_u") ties the hash to the account; YouTube turns hashes
-  // without it away as "You must be signed in". Without that id (as on older pages), the user
-  // part and the "_u" are left out. SAPISIDHASH falls back to the 3P cookie, as YouTube's does.
+  // (ytcfg's USER_SESSION_ID, the "_u") is part of the hash when the page has one, and left out
+  // with the "_u" when it doesn't. SAPISIDHASH falls back to the 3P cookie, as YouTube's does.
   async function authHeader() {
     const ts = Math.floor(Date.now() / 1000);
     const user = cfg('USER_SESSION_ID');
@@ -151,6 +150,23 @@
   }
 
   async function innertube(path, body) {
+    let { res, json, sent } = await request(path, body);
+    // 401: YouTube didn't accept the request as signed in, so it did nothing with it. Ask once
+    // more with a fresh signature, since the session can have been renewed meanwhile.
+    if (res.status === 401) {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      ({ res, json, sent } = await request(path, body));
+    }
+    if (res.status === 401) {
+      // What was there to sign with, as yes or no only: never the values.
+      console.warn('[Playlist Multi-Save] YouTube answered 401 twice:', path, sent);
+      throw new Error("YouTube didn't accept your sign-in. Reload the page, or sign in to YouTube again if that doesn't help.");
+    }
+    if (!res.ok) throw new Error(json?.error?.message || `HTTP ${res.status}`);
+    return json ?? {};
+  }
+
+  async function request(path, body) {
     const context = cfg('INNERTUBE_CONTEXT');
     if (!context) throw new Error('YouTube is not ready yet, try reloading the page');
 
@@ -182,8 +198,14 @@
     } catch {
       // empty or non-JSON body
     }
-    if (!res.ok) throw new Error(json?.error?.message || `HTTP ${res.status}`);
-    return json ?? {};
+    const sent = {
+      signature: Boolean(auth),
+      userSession: cfg('USER_SESSION_ID') != null,
+      brandAccount: Boolean(pageId),
+      loggedIn: cfg('LOGGED_IN') ?? 'unknown',
+      cookies: ['SAPISID', '__Secure-1PAPISID', '__Secure-3PAPISID'].filter((name) => getCookie(name)),
+    };
+    return { res, json, sent };
   }
 
   // ---------- parsing the get_add_to_playlist response ----------

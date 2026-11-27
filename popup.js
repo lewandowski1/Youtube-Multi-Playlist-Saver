@@ -1,10 +1,12 @@
 // The extension API: `browser` in Firefox, `chrome` in Chrome. Both return promises.
 const ext = globalThis.browser ?? globalThis.chrome;
 
-// The popup's two link buttons. While a link is null its button shows "Coming soon".
+// The popup's three link buttons: the donate page (Ko-fi and crypto), the website and X. While a link is null its button shows
+// "Coming soon".
 const LINKS = {
-  donate: 'https://ko-fi.com/nikma',
+  donate: 'https://nikma.xyz/donate/',
   website: 'https://nikma.xyz',
+  contact: 'https://x.com/xnikma',
 };
 
 const { KEY, OPTIONS, normalize } = globalThis.YTMS_SETTINGS;

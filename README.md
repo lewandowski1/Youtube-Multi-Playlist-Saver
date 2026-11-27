@@ -25,14 +25,15 @@ The view settings can be changed in the grid itself or in the extension's popup;
 
 After editing the code, click the reload icon on the extension's card and refresh YouTube. Chrome leaves the old code running in tabs that were already open, so the extension takes the Save+ button off those tabs; it comes back, up to date, when you refresh them.
 
-## Donate and website links
+## Donate, website and contact links
 
-The popup's **Support the creator** and **Visit creator website** buttons. They're set at the top of `popup.js`:
+The popup's **Support the creator** (the donate page: Ko-fi and crypto), **Visit creator website** and **Contact the creator on X** buttons. They're set at the top of `popup.js`:
 
 ```js
 const LINKS = {
-  donate: 'https://ko-fi.com/nikma',
+  donate: 'https://nikma.xyz/donate/',
   website: 'https://nikma.xyz',
+  contact: 'https://x.com/xnikma',
 };
 ```
 
@@ -91,7 +92,7 @@ The only permission is `storage` (for the settings). Nothing is sent anywhere ex
 
 ## If it breaks
 
-YouTube changes its internals from time to time. If the grid says it "doesn't recognise" the response, open DevTools → Console on YouTube: the raw response is logged under `[Playlist Multi-Save]`, and the parser in `parsePlaylists()` probably needs to be updated to match. If the **Save+** button goes missing, the selectors in `ensureButton()` need updating. If covers stop showing (placeholders everywhere), `collectThumbnails()` needs updating; saving still works without them. If it says you must be signed in while you are, YouTube has changed how its requests are signed: `authHeader()` builds the same `Authorization` header as YouTube's own web client, so compare it with the one YouTube's requests send (DevTools → Network → any `youtubei` request).
+YouTube changes its internals from time to time. If the grid says it "doesn't recognise" the response, open DevTools → Console on YouTube: the raw response is logged under `[Playlist Multi-Save]`, and the parser in `parsePlaylists()` probably needs to be updated to match. If the **Save+** button goes missing, the selectors in `ensureButton()` need updating. If covers stop showing (placeholders everywhere), `collectThumbnails()` needs updating; saving still works without them. If it says YouTube didn't accept your sign-in while you are signed in, YouTube answered 401 twice (it's asked again once, after a second): the console says what there was to sign the request with, as names and yes or no, never the values. `authHeader()` follows the `Authorization` header of YouTube's own web client, so compare the two (DevTools → Network → any `youtubei` request).
 
 ## Source and license
 
