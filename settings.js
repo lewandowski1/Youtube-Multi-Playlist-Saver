@@ -25,22 +25,29 @@ globalThis.YTMS_SETTINGS = (() => {
       ['rows', 'Rows'],
       ['folders', 'Folders'],
     ],
+    // What closing the grid (clicking outside it, ✕ or Esc) does with ticks that aren't saved yet:
+    // save them in the background, throw them away, or ask first.
+    onClose: [
+      ['save', 'Save'],
+      ['discard', 'Discard'],
+      ['ask', 'Ask'],
+    ],
   };
-  // confirmDiscard: closing the grid with unsaved changes asks before throwing them away. Off (the
-  // default since 1.3.4), closing saves them instead, in the background.
+  // onClose: see OPTIONS. It replaced the switch "Ask before discarding changes" (confirmDiscard) in
+  // 1.5.1: a stored confirmDiscard of true becomes "ask", anything else "save".
   // hideYtSave: hides YouTube's own Save button under the video, leaving Save+ (off unless chosen).
   // favorites: ids of the playlists starred in the grid, which go at the top of it. Capped so the
   // settings stay within sync storage's 8 KB per item (an id is about 36 characters).
   // pinStarred: starred playlists go first. groupByCategory: the grid shows each category under its
   // own heading (once there are categories).
   const DEFAULTS = {
-    sort: 'recent', columns: 'auto', size: 'medium', thumbnails: true, confirmDiscard: false, hideYtSave: false,
+    sort: 'recent', columns: 'auto', size: 'medium', thumbnails: true, onClose: 'save', hideYtSave: false,
     favorites: [], pinStarred: true, groupByCategory: true, categoryStyle: 'rows',
   };
   const MAX_FAVORITES = 150;
-  // v: the settings' version. Before 1.3.4 (no v) "ask" was the default, and saving any setting stored
-  // it as true, so a stored true there almost always just meant "never changed": those settings start
-  // from the new default instead. From v 2 on, what's stored is a choice and is kept.
+  // v: the settings' version. Before 1.3.4 (no v) asking was the default, and saving any setting
+  // stored confirmDiscard as true, so a stored true there almost always just meant "never changed":
+  // those settings start from the new default instead. From v 2 on, what's stored is a choice.
   const VERSION = 2;
 
   function normalize(raw) {
@@ -56,7 +63,8 @@ globalThis.YTMS_SETTINGS = (() => {
       hideYtSave: flag('hideYtSave'),
       pinStarred: flag('pinStarred'),
       groupByCategory: flag('groupByCategory'),
-      confirmDiscard: s.v >= VERSION ? flag('confirmDiscard') : DEFAULTS.confirmDiscard,
+      onClose: OPTIONS.onClose.some(([value]) => value === s.onClose) ? s.onClose
+        : s.v >= 2 && s.confirmDiscard === true ? 'ask' : DEFAULTS.onClose,
       favorites: Array.isArray(s.favorites)
         ? [...new Set(s.favorites.filter((id) => typeof id === 'string' && /^[\w-]{2,64}$/.test(id)))].slice(0, MAX_FAVORITES)
         : [],

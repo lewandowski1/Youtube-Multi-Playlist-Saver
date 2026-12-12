@@ -1448,30 +1448,29 @@
     }
 
     // Backdrop, ✕ and Esc. (The Cancel button always discards.) While saving, they close the
-    // dialog and the save carries on in the background. With changes not yet saved, they save
-    // them in the background too, unless "Ask before discarding changes" is on.
+    // dialog and the save carries on in the background.
     function requestClose() {
       if (state.busy) {
         toBackground();
         return;
       }
       const n = pendingCount();
-      if (n && !state.settings.confirmDiscard) {
+      // Unsaved ticks: what the popup's "Closing the grid" says (save, discard or ask).
+      if (n && state.settings.onClose === 'save') {
         apply(); // starts saving at once (state.busy), then goes on after the dialog is gone
         toBackground();
         return;
       }
-      if (n && !window.confirm(`Discard ${plural(n, 'unsaved change')}?`)) return;
+      if (n && state.settings.onClose === 'ask' && !window.confirm(`Discard ${plural(n, 'unsaved change')}?`)) return;
       close();
     }
 
-    // Save (and Ctrl+Enter). With background saving on ("Ask before discarding changes" off, the
-    // default), the grid closes at once and the save carries on behind it, shown on the Save+ button,
-    // so there's nothing to wait for. With it off, the grid stays open until the save is done.
+    // Save (and Ctrl+Enter): the grid closes at once and the save carries on behind it, shown on the
+    // Save+ button, so there's nothing to wait for.
     function save() {
       if (state.busy || !pendingCount()) return;
       apply(); // starts at once (state.busy), then goes on after the dialog is gone
-      if (!state.settings.confirmDiscard) toBackground();
+      toBackground();
     }
 
     // The ring on the Save+ button shows the rest (showSaving).

@@ -17,8 +17,16 @@ function save(patch) {
   ext.storage.sync.set({ [KEY]: settings }); // bridge.js forwards it to open YouTube tabs
 }
 
+// What "Unsaved ticks" does, under it.
+const ON_CLOSE_HINTS = {
+  save: 'Clicking outside the grid, ✕ or Esc saves your ticks in the background.',
+  discard: 'Clicking outside the grid, ✕ or Esc throws your ticks away.',
+  ask: 'Clicking outside the grid, ✕ or Esc asks before throwing your ticks away.',
+};
+
 function render() {
   for (const input of document.querySelectorAll('.switch')) input.checked = settings[input.dataset.setting];
+  document.getElementById('onClose-hint').textContent = `${ON_CLOSE_HINTS[settings.onClose]} Save always saves, Cancel always discards.`;
   document.getElementById('sort').value = settings.sort;
   for (const input of document.querySelectorAll('.seg input')) input.checked = settings[input.name] === input.value;
 }

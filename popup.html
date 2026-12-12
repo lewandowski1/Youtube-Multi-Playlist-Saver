@@ -70,10 +70,10 @@
   <section>
     <h2>Closing</h2>
     <div class="row">
-      <label for="confirmDiscard">Ask before discarding changes</label>
-      <input id="confirmDiscard" type="checkbox" role="switch" class="switch" data-setting="confirmDiscard" aria-describedby="confirmDiscard-hint">
+      <span id="onClose-label">Unsaved ticks</span>
+      <div class="seg" role="radiogroup" aria-labelledby="onClose-label" aria-describedby="onClose-hint" data-setting="onClose"></div>
     </div>
-    <p class="hint" id="confirmDiscard-hint">When off, Save closes the grid at once and saves in the background, and so does closing it. Cancel always discards your ticks.</p>
+    <p class="hint" id="onClose-hint"></p>
   </section>
 
   <section class="links">
