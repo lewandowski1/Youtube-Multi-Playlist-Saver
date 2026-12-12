@@ -7,12 +7,16 @@ A Chrome extension that adds a **Save+** button next to Like / Share on YouTube 
 - Each playlist shows its cover image (empty playlists get a placeholder), or switch thumbnails off for a compact list
 - Columns: **Auto** (fits the window) or a fixed **3–6**
 - Card size: **Small**, **Medium** or **Large**
-- Sort by **Recently saved to** (YouTube's order), **Name A → Z** or **Name Z → A**. Watch Later always stays first.
+- Sort by **Recently saved to** (YouTube's order), **Name A → Z** or **Name Z → A**. Watch Later always stays first, after any starred playlists.
+- **Star** a playlist (the ☆ in its tile's top-right corner, shown on hover) to keep it at the top of the grid. Starred playlists keep the chosen sort among themselves. Stars are stored with the other settings (up to 150), so they sync too.
+- **Keyboard shortcut**: **Alt+Shift+S** opens the grid for the video, and closes it again. The popup shows the current shortcut, and **Change** opens the browser's shortcuts page (`chrome://extensions/shortcuts`, or Firefox's add-ons page), where it can be set to anything else.
 - Search box to filter (`Enter` toggles the top match, `Ctrl+Enter` saves, `Esc` closes)
-- Closing with unsaved selections asks before discarding them. Switch off **Ask before discarding changes** in the popup to have clicking outside, the close button or `Esc` save them instead (Cancel always discards).
+- Closing the grid with ticks you haven't saved yet (clicking outside, the close button or `Esc`) saves them, in the background. Switch on **Ask before discarding changes** in the popup to be asked instead whether to throw them away. Cancel always discards. (Before 1.3.4 asking was the default; `settings.js` moves older settings over to the new default.)
+- **Hide YouTube's Save button** (in the popup, off by default) hides YouTube's own Save button under the video, and its item in the ⋯ menu there when the window is narrow, leaving Save+. It's found by its icon in YouTube's data (PLAYLIST_ADD), not its label, so it works in every language; other ⋯ menus (on thumbnails) keep their Save.
+- Saving goes on in the background if you close the grid before it's done (clicking outside, the close button or `Esc`): a spinner on the Save+ button counts the playlists done (1/4, 2/4…) and turns into a check, and a short message at the bottom of the page then says what was saved, or what couldn't be. The tab has to stay open until then; leaving or reloading the page asks first.
 - Create a new playlist (saves the video to it straight away)
 - Follows YouTube's light/dark theme
-- YouTube's own Save button is left alone, so it still works as a fallback
+- YouTube's own Save button is left alone unless you hide it, so it still works as a fallback
 
 The view settings can be changed in the grid itself or in the extension's popup; the closing behaviour is in the popup (click the toolbar icon). They sync across your Chrome profile, and changes apply live, even to an open grid.
 
@@ -44,7 +48,8 @@ While a link is `null`, its button in the popup shows "Coming soon".
 | File | What it does |
 | --- | --- |
 | `content.js` | The Save+ button and the grid. Runs in YouTube's page context (`"world": "MAIN"`). |
-| `bridge.js` | Relays settings between `chrome.storage.sync` and `content.js`, which can't reach extension storage from the page context. Also tells `content.js` when the extension has been reloaded, updated or switched off. |
+| `bridge.js` | Relays settings between `chrome.storage.sync` and `content.js`, which can't reach extension storage from the page context. Also tells `content.js` when the extension has been reloaded, updated or switched off, and passes on the keyboard shortcut. |
+| `background.js` | Sends the keyboard shortcut (`commands` in `manifest.json`) to the tab. A service worker in Chrome, a background script in Firefox. |
 | `settings.js` | The settings schema, shared by all three scripts |
 | `popup.html/.css/.js` | The toolbar popup |
 | `icons/logo.svg` | Master logo; `icons/logo-16.svg` is the pixel-aligned toolbar version. The PNGs are rendered from these. |
@@ -69,7 +74,7 @@ Keep "YouTube" and "YT" out of the extension's name. YouTube's branding rules do
 
 ## Firefox
 
-The same code runs in Firefox 140 and later. `make-zip.ps1` also writes `store/playlist-multi-save-firefox.zip` for addons.mozilla.org: the store zip with Firefox's settings added to `manifest.json` (its add-on ID `playlist-multi-save@nikma.xyz`, which must never change once published, the minimum version, and the statement that it collects no data) and Chrome's `minimum_chrome_version` left out. The scripts call the extension API through `browser` where it exists (Firefox) and `chrome` otherwise, so nothing else differs.
+The same code runs in Firefox 140 and later. `make-zip.ps1` also writes `store/playlist-multi-save-firefox.zip` for addons.mozilla.org: the store zip with Firefox's settings added to `manifest.json` (its add-on ID `playlist-multi-save@nikma.xyz`, which must never change once published, the minimum version, and the statement that it collects no data), Chrome's `minimum_chrome_version` left out, and `background.js` as a background script (`"scripts"`) rather than Chrome's service worker. The scripts call the extension API through `browser` where it exists (Firefox) and `chrome` otherwise, so nothing else differs.
 
 To try it: in Firefox, open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on** and pick `manifest.json` inside the unzipped Firefox zip (Firefox removes temporary add-ons when it closes).
 

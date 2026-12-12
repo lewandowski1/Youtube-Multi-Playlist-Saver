@@ -60,10 +60,28 @@ for (const [id, url] of Object.entries(LINKS)) {
   link.append(badge);
 }
 
+// The grid's keyboard shortcut. The browser keeps it (it can be changed, or taken by another
+// extension), so it's read from there, and changed on the browser's own shortcuts page.
+const shortcut = document.getElementById('shortcut');
+ext.commands.getAll().then((commands) => {
+  shortcut.textContent = commands.find((c) => c.name === 'open-grid')?.shortcut || 'Not set';
+});
+document.getElementById('shortcut-change').addEventListener('click', () => {
+  if (ext.commands.openShortcutSettings) ext.commands.openShortcutSettings(); // Firefox
+  else ext.tabs.create({ url: 'chrome://extensions/shortcuts' });
+  window.close();
+});
+
 document.getElementById('version').textContent = ext.runtime.getManifest().version;
 
 render();
 ext.storage.sync.get(KEY).then((stored) => {
   settings = normalize(stored[KEY]);
+  render();
+});
+// Kept up to date, so saving a switch here never puts back an older list of starred playlists.
+ext.storage.onChanged.addListener((changes, area) => {
+  if (area !== 'sync' || !changes[KEY]) return;
+  settings = normalize(changes[KEY].newValue);
   render();
 });

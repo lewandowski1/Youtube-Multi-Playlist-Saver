@@ -2,6 +2,7 @@
 // so this isolated-world script relays settings both ways:
 //   chrome.storage.sync  ->  <html data-ytms-settings="...">  (content.js watches the attribute)
 //   window.postMessage({ ytms: 'save-settings' })  ->  chrome.storage.sync
+// and passes on the keyboard shortcut from background.js ({ ytms: 'open-grid' }).
 (() => {
   // The extension API: `browser` in Firefox, `chrome` in Chrome. Both return promises.
   const ext = globalThis.browser ?? globalThis.chrome;
@@ -17,6 +18,10 @@
   window.addEventListener('message', (e) => {
     if (e.source !== window || e.origin !== location.origin || e.data?.ytms !== 'save-settings') return;
     ext.storage.sync.set({ [KEY]: normalize(e.data.settings) });
+  });
+
+  ext.runtime.onMessage.addListener((message) => {
+    if (message?.ytms === 'open-grid') window.postMessage({ ytms: 'open-grid' }, location.origin);
   });
 
   // When the extension is reloaded, updated or switched off, Chrome leaves the scripts in open

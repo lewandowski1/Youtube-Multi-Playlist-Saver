@@ -19,6 +19,8 @@
     plus: 'M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z',
     playlist: 'M3 10h11v2H3v-2zm0-4h11v2H3V6zm0 8h7v2H3v-2zm13-1v8l6-4-6-4z',
     image: 'M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z',
+    star: 'M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z',
+    starOutline: 'm22 9.24-7.19-.62L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21 12 17.27 18.18 21l-1.63-7.03L22 9.24zM12 15.4l-3.76 2.27 1-4.28-3.32-2.88 4.38-.38L12 6.1l1.71 4.04 4.38.38-3.32 2.88 1 4.28L12 15.4z',
   };
   const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
@@ -42,8 +44,14 @@
   const settingsListeners = new Set();
   new MutationObserver(() => {
     const s = getSettings();
+    applyPageSettings(s);
     for (const fn of settingsListeners) fn(s);
   }).observe(document.documentElement, { attributes: true, attributeFilter: [SETTINGS.ATTR] });
+
+  // Settings for the page itself, not the dialog: hiding YouTube's own Save button.
+  function applyPageSettings(s) {
+    document.documentElement.classList.toggle('ytms-hide-yt-save', s.hideYtSave);
+  }
 
   // ---------- cache (youtube.com's localStorage) ----------
 
@@ -412,7 +420,7 @@
   // tiles while their playlist is being changed.
   const spinner = () => h('span', { class: 'ytms-spinner', 'aria-hidden': 'true' });
 
-  function toast(text) {
+  function toast(text, { ms = 3500 } = {}) {
     let el = document.getElementById('ytms-toast');
     if (!el) {
       el = h('div', { id: 'ytms-toast', role: 'status' });
@@ -421,7 +429,48 @@
     el.textContent = text;
     el.classList.add('show');
     clearTimeout(toast.timer);
-    toast.timer = setTimeout(() => el.classList.remove('show'), 3500);
+    toast.timer = setTimeout(() => el.classList.remove('show'), ms);
+  }
+
+  // The saves running right now, by video: { done, total } (the dialog's own progress). Closing the
+  // dialog doesn't stop a save: it carries on in the background, with a ring on the Save+ button
+  // that fills as each playlist is done, then a check. Leaving or reloading the page would stop
+  // it, so the browser asks first while one is running.
+  const saving = new Map();
+  addEventListener('beforeunload', (e) => {
+    if (!saving.size) return;
+    e.preventDefault();
+    e.returnValue = '';
+  });
+
+  let savedTimer = 0;
+  // Shows the saves' progress on the Save+ button; "saved" also shows a check for a moment.
+  function showSaving(finished) {
+    const btn = document.getElementById(BTN_ID);
+    if (!btn) return;
+    let done = 0;
+    let total = 0;
+    for (const p of saving.values()) {
+      done += p.done;
+      total += p.total;
+    }
+    const busy = total > 0;
+    btn.classList.toggle('is-saving', busy);
+    const count = btn.querySelector('.ytms-count');
+    if (count && busy) {
+      count.textContent = `${done}/${total}`;
+      count.classList.toggle('is-long', total >= 10);
+    }
+    const label = busy ? `Saving to playlists… ${done} of ${total}` : 'Save to multiple playlists';
+    if (btn.title !== label) {
+      btn.title = label;
+      btn.setAttribute('aria-label', label);
+    }
+    if (finished === 'saved' && !busy) {
+      btn.classList.add('is-saved');
+      clearTimeout(savedTimer);
+      savedTimer = setTimeout(() => btn.classList.remove('is-saved'), 1800);
+    }
   }
 
   const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -441,13 +490,15 @@
     await Promise.all(Array.from({ length: Math.min(limit, queue.length) }, worker));
   }
 
-  function sortPlaylists(list, sort) {
+  function sortPlaylists(list, sort, favorites) {
     const cmp =
       sort === 'az' ? (a, b) => collator.compare(a.title, b.title)
       : sort === 'za' ? (a, b) => collator.compare(b.title, a.title)
       : (a, b) => a.index - b.index; // YouTube's own order: most recently saved-to first
-    // Watch Later stays pinned first, like in YouTube's dialog.
-    return [...list].sort((a, b) => (b.id === WATCH_LATER) - (a.id === WATCH_LATER) || cmp(a, b));
+    // Starred playlists go first, then Watch Later, like in YouTube's dialog, then the rest. Each
+    // group keeps the chosen order.
+    const fav = new Set(favorites);
+    return [...list].sort((a, b) => fav.has(b.id) - fav.has(a.id) || (b.id === WATCH_LATER) - (a.id === WATCH_LATER) || cmp(a, b));
   }
 
   function currentVideoId() {
@@ -478,6 +529,14 @@
 
   // ---------- the dialog ----------
 
+  // The open dialog's requestClose, so the keyboard shortcut can close what it opened.
+  let closeOpenModal = null;
+
+  function toggleModal() {
+    if (closeOpenModal) closeOpenModal();
+    else openModal();
+  }
+
   function openModal() {
     const videoId = currentVideoId();
     if (!videoId) {
@@ -485,6 +544,10 @@
       return;
     }
     if (document.getElementById(ROOT_ID)) return;
+    if (saving.has(videoId)) {
+      toast('Still saving your last changes to this video, one moment…');
+      return;
+    }
     syncTheme();
 
     const state = {
@@ -493,6 +556,7 @@
       settings: null, // set by applySettings()
       loaded: false,
       busy: false,
+      background: false, // closed while saving: the save goes on, shown at the bottom of the page
       needCovers: false, // the dialog data lacked covers, so fetch them from the library
       coversRequested: false,
     };
@@ -610,6 +674,7 @@
 
     applySettings(getSettings());
     settingsListeners.add(applySettings);
+    closeOpenModal = () => requestClose();
     document.body.append(root);
     document.documentElement.classList.add('ytms-lock');
     search.focus();
@@ -644,17 +709,51 @@
         onerror: () => p.imgEl.classList.remove('is-loaded'),
       });
       if (p.thumb) p.imgEl.src = p.thumb;
-      p.el = h(
+      p.tile = h(
         'button',
         { class: 'ytms-tile', type: 'button', role: 'checkbox', title: p.title, onclick: () => toggle(p) },
         h('span', { class: 'ytms-thumb' }, icon(ICONS.playlist), p.imgEl, h('span', { class: 'ytms-check' }, icon(ICONS.check)), spinner()),
         h('span', { class: 'ytms-tile-text' }, h('span', { class: 'ytms-tile-title' }, p.title), p.metaEl),
       );
+      // The star sits in the tile's top-right corner, beside the tile rather than in it (a button
+      // can't hold another button). It shows on hover, and stays on once the playlist is starred.
+      const outline = icon(ICONS.starOutline);
+      outline.classList.add('ytms-i-off');
+      const filled = icon(ICONS.star);
+      filled.classList.add('ytms-i-on');
+      p.starEl = h('button', { class: 'ytms-star', type: 'button', onclick: () => toggleFavorite(p) }, outline, filled);
+      p.el = h('div', { class: 'ytms-cell' }, p.tile, p.starEl);
       updateTile(p);
+      updateStar(p);
+    }
+
+    const isFavorite = (p) => state.settings.favorites.includes(p.id);
+
+    function updateStar(p) {
+      const on = isFavorite(p);
+      p.starEl.classList.toggle('is-on', on);
+      p.starEl.setAttribute('aria-pressed', String(on));
+      const label = on ? `Unstar “${p.title}”` : `Star “${p.title}” to keep it at the top`;
+      p.starEl.title = on ? 'Starred: kept at the top. Click to unstar' : 'Star: keep it at the top';
+      p.starEl.setAttribute('aria-label', label);
+    }
+
+    // Saved like the other settings; applySettings() then moves the tile, here and in other tabs.
+    function toggleFavorite(p) {
+      const favorites = state.settings.favorites.filter((id) => id !== p.id);
+      if (!isFavorite(p)) {
+        if (favorites.length >= SETTINGS.MAX_FAVORITES) {
+          toast(`You can star up to ${SETTINGS.MAX_FAVORITES} playlists`);
+          return;
+        }
+        favorites.unshift(p.id);
+      }
+      saveSettings({ favorites });
+      p.starEl.focus({ preventScroll: true });
     }
 
     function applySettings(s) {
-      const resort = s.sort !== state.settings?.sort;
+      const resort = s.sort !== state.settings?.sort || String(s.favorites) !== String(state.settings?.favorites);
       state.settings = s;
       sortSelect.value = s.sort;
       columnsSelect.value = s.columns;
@@ -666,7 +765,10 @@
       dialog.style.setProperty('--cols', s.columns === 'auto' ? '' : s.columns);
       dialog.classList.toggle('no-thumbs', !s.thumbnails);
       if (!state.loaded) return;
-      if (resort) layout();
+      if (resort) {
+        for (const p of state.playlists) updateStar(p);
+        layout();
+      }
       if (s.thumbnails) loadCovers();
     }
 
@@ -699,7 +801,7 @@
 
     function updateTile(p) {
       const on = desired(p);
-      const el = p.el;
+      const el = p.tile;
       el.setAttribute('aria-checked', String(on));
       el.classList.toggle('is-on', on);
       el.classList.toggle('will-add', p.pending === 'add');
@@ -731,7 +833,7 @@
     }
 
     function layout() {
-      const list = sortPlaylists(state.playlists, state.settings.sort);
+      const list = sortPlaylists(state.playlists, state.settings.sort, state.settings.favorites);
       let shown = 0;
       for (const p of list) {
         p.el.hidden = Boolean(state.query) && !p.title.toLowerCase().includes(state.query);
@@ -778,6 +880,8 @@
       const added = changes.filter((p) => p.pending === 'add').length;
       state.busy = true;
       state.progress = { done: 0, total: changes.length };
+      saving.set(videoId, state.progress);
+      showSaving();
       for (const p of changes) p.status = 'queued';
       refresh();
 
@@ -798,9 +902,23 @@
         state.progress.done++;
         updateTile(p);
         updateFooter();
+        showSaving();
       });
 
+      saving.delete(videoId);
       const failed = changes.filter((p) => p.status === 'error').length;
+      showSaving(failed ? null : 'saved');
+      if (state.background) {
+        // The dialog is gone: say how it went at the bottom of the page.
+        state.busy = false;
+        const ok = changes.filter((p) => p.status === 'done');
+        const okAdded = ok.filter((p) => p.inPlaylist).length;
+        const parts = [];
+        if (ok.length) parts.push(describeChanges(okAdded, ok.length - okAdded));
+        if (failed) parts.push(`${plural(failed, 'change')} couldn't be saved. Open Save+ to try again`);
+        toast(parts.join('. '), { ms: failed ? 9000 : 3500 });
+        return;
+      }
       // Leave the finished state (full bar, every tile "Added" / "Removed") up for a moment.
       if (!failed) await new Promise((resolve) => setTimeout(resolve, 400));
       state.busy = false;
@@ -854,7 +972,7 @@
         updateFooter();
         createRow.hidden = true;
         toast(`Created “${title}” and saved the video to it`);
-        p.el.focus();
+        p.tile.focus();
       } catch (err) {
         createError.textContent = `Couldn't create the playlist: ${err.message}`;
         createError.hidden = false;
@@ -865,21 +983,38 @@
       }
     }
 
-    // Backdrop, ✕ and Esc. (The Cancel button always discards.)
+    // Backdrop, ✕ and Esc. (The Cancel button always discards.) While saving, they close the
+    // dialog and the save carries on in the background. With changes not yet saved, they save
+    // them in the background too, unless "Ask before discarding changes" is on.
     function requestClose() {
-      if (state.busy) return;
+      if (state.busy) {
+        toBackground();
+        return;
+      }
       const n = pendingCount();
       if (n && !state.settings.confirmDiscard) {
-        apply(); // closes when everything saved; stays open showing any failures
+        apply(); // starts saving at once (state.busy), then goes on after the dialog is gone
+        toBackground();
         return;
       }
       if (n && !window.confirm(`Discard ${plural(n, 'unsaved change')}?`)) return;
       close();
     }
 
+    // The ring on the Save+ button shows the rest (showSaving).
+    function toBackground() {
+      state.background = true;
+      remove();
+    }
+
     function close() {
       if (state.busy) return;
+      remove();
+    }
+
+    function remove() {
       settingsListeners.delete(applySettings);
+      closeOpenModal = null;
       root.remove();
       document.documentElement.classList.remove('ytms-lock');
       prevFocus?.focus?.();
@@ -906,7 +1041,7 @@
         doCreate();
       } else if (e.key === 'Enter' && e.target === search && state.query) {
         e.preventDefault();
-        grid.querySelector('.ytms-tile:not([hidden])')?.click();
+        grid.querySelector('.ytms-cell:not([hidden]) .ytms-tile')?.click();
       }
     }
   }
@@ -939,22 +1074,76 @@
     const slot = buttonSlot(meta);
     if (!slot) return;
     if (!btn) {
+      const grid = icon(ICONS.grid);
+      grid.classList.add('ytms-i-grid');
+      const check = icon(ICONS.check);
+      check.classList.add('ytms-i-check');
       btn = h(
         'button',
         { id: BTN_ID, type: 'button', title: 'Save to multiple playlists', 'aria-label': 'Save to multiple playlists', onclick: () => openModal() },
-        icon(ICONS.grid),
+        grid,
+        h('span', { class: 'ytms-prog', 'aria-hidden': 'true' }, h('span', { class: 'ytms-ring' }), h('span', { class: 'ytms-count' })),
+        check,
         h('span', {}, 'Save+'),
       );
     }
     // Also moves a button that YouTube's re-rendering left somewhere else.
     if (slot.into && btn.parentElement !== slot.into) slot.into.append(btn);
     if (slot.after && btn.previousElementSibling !== slot.after) slot.after.after(btn);
+    // A button made anew (YouTube re-rendered the row) picks up a save that's still running.
+    if (saving.size && !btn.classList.contains('is-saving')) showSaving();
+    markYouTubeSave(meta);
     // Match the height of YouTube's own action buttons, which differs between layouts.
     if (!btn.style.getPropertyValue('--ytms-h')) {
       const height = meta.querySelector(`#actions button:not(#${BTN_ID})`)?.offsetHeight;
       if (height >= 28 && height <= 56) btn.style.setProperty('--ytms-h', `${height}px`);
     }
   }
+
+  // ---------- YouTube's own Save button ----------
+  // Marked so "Hide YouTube's Save button" can hide it (CSS, html.ytms-hide-yt-save). It's found by
+  // what it does rather than by its label, so it works in every language: the menu under the video
+  // lists its buttons in its data (flexibleItems) in the order they're drawn, and Save's has the
+  // PLAYLIST_ADD icon. In a narrow window YouTube moves Save into that menu's ⋯ list, where it's an
+  // item with the same icon; that list is shared with the page's other ⋯ menus (on thumbnails, say),
+  // so only the one opened from under the video is touched.
+  const YT_SAVE = 'data-ytms-yt-save';
+
+  function markYouTubeSave(meta) {
+    const menu = meta.querySelector('ytd-menu-renderer');
+    const items = menu?.data?.flexibleItems ?? [];
+    const kids = [...(menu?.querySelector('#flexible-item-buttons')?.children ?? [])];
+    kids.forEach((el, i) => {
+      let save = false;
+      try {
+        save = el.tagName !== 'YTD-DOWNLOAD-BUTTON-RENDERER' && JSON.stringify(items[i] ?? null).includes('"PLAYLIST_ADD"');
+      } catch {}
+      if (save !== el.hasAttribute(YT_SAVE)) el.toggleAttribute(YT_SAVE, save);
+    });
+  }
+
+  function markMenuSave() {
+    const meta = watchMetadata();
+    for (const drop of document.querySelectorAll('ytd-popup-container tp-yt-iron-dropdown')) {
+      const fromVideo = Boolean(meta && drop.positionTarget && meta.contains(drop.positionTarget));
+      for (const item of drop.querySelectorAll('ytd-menu-service-item-renderer')) {
+        const save = fromVideo && (item.data ?? item.__data?.data)?.icon?.iconType === 'PLAYLIST_ADD';
+        if (save !== item.hasAttribute(YT_SAVE)) item.toggleAttribute(YT_SAVE, save);
+      }
+    }
+  }
+
+  // A ⋯ menu opens a moment after the click, and reuses its items for whichever menu it is, so
+  // they're checked on every frame for a little while after each click.
+  addEventListener('click', () => {
+    if (!document.documentElement.classList.contains('ytms-hide-yt-save')) return;
+    let frames = 45;
+    const step = () => {
+      markMenuSave();
+      if (--frames > 0) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }, true);
 
   // ---------- styles ----------
 
@@ -973,6 +1162,28 @@
 html.ytms-dark #${BTN_ID} { background: rgba(255,255,255,.1); color: #f1f1f1; }
 html.ytms-dark #${BTN_ID}:hover { background: rgba(255,255,255,.2); }
 #${BTN_ID} svg { width: 24px; height: 24px; fill: currentColor; }
+
+/* Saving in the background: a spinning circle in place of the icon with the count inside it
+   ("1/4"), then a check. 28px, held to the icon's 24px of width so the button doesn't grow. */
+#${BTN_ID} .ytms-prog, #${BTN_ID} .ytms-i-check { display: none; }
+#${BTN_ID}.is-saving .ytms-i-grid, #${BTN_ID}.is-saved .ytms-i-grid { display: none; }
+#${BTN_ID}.is-saving .ytms-prog { display: block; }
+#${BTN_ID}.is-saved:not(.is-saving) .ytms-i-check { display: block; color: #2ba640; animation: ytms-pop .3s ease-out; }
+#${BTN_ID} .ytms-prog { position: relative; flex: none; width: 28px; height: 28px; margin: 0 -2px; }
+#${BTN_ID} .ytms-ring {
+  position: absolute; inset: 0; box-sizing: border-box; border-radius: 50%;
+  border: 2.5px solid rgba(128,128,128,.3); border-top-color: currentColor;
+  animation: ytms-spin .9s linear infinite;
+}
+#${BTN_ID} .ytms-count {
+  position: absolute; inset: 0; display: grid; place-items: center;
+  font: 700 9.5px/1 Roboto, Arial, sans-serif; letter-spacing: -.03em; font-variant-numeric: tabular-nums;
+}
+#${BTN_ID} .ytms-count.is-long { font-size: 7.5px; }
+
+/* "Hide YouTube's Save button" (see markYouTubeSave). */
+html.ytms-hide-yt-save [data-ytms-yt-save] { display: none !important; }
+@keyframes ytms-pop { from { transform: scale(.4); opacity: 0; } }
 
 #ytms-toast {
   position: fixed; left: 50%; bottom: 24px; z-index: 2147483001;
@@ -1096,7 +1307,26 @@ html.ytms-dark #${ROOT_ID} {
 #${ROOT_ID} .ytms-check svg { width: calc(var(--check) - 4px); height: calc(var(--check) - 4px); opacity: 0; }
 #${ROOT_ID} .is-on .ytms-check { background: var(--accent); color: var(--on-accent); }
 #${ROOT_ID} .is-on .ytms-check svg { opacity: 1; }
-#${ROOT_ID} .ytms-tile-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+#${ROOT_ID} .ytms-tile-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding-right: max(0px, calc(26px - var(--tile-pad))); }
+
+/* Each tile sits in a cell with its star, in the cell's top-right corner (clear of the text). */
+#${ROOT_ID} .ytms-cell { position: relative; display: grid; min-width: 0; }
+#${ROOT_ID} .ytms-cell > .ytms-tile { min-width: 0; }
+#${ROOT_ID} .ytms-star {
+  position: absolute; top: 2px; right: 2px; z-index: 1;
+  display: flex; align-items: center; justify-content: center;
+  width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%;
+  background: transparent; color: var(--muted); cursor: pointer;
+  opacity: 0; transition: opacity .12s, background .12s;
+}
+#${ROOT_ID} .ytms-star svg { width: 17px; height: 17px; }
+#${ROOT_ID} .ytms-cell:hover .ytms-star, #${ROOT_ID} .ytms-star:focus-visible, #${ROOT_ID} .ytms-star.is-on { opacity: 1; }
+#${ROOT_ID} .ytms-star:hover { background: var(--thumb); color: var(--fg); }
+#${ROOT_ID} .ytms-star.is-on { color: #f2a900; }
+#${ROOT_ID} .ytms-star:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+#${ROOT_ID} .ytms-star .ytms-i-on, #${ROOT_ID} .ytms-star.is-on .ytms-i-off { display: none; }
+#${ROOT_ID} .ytms-star.is-on .ytms-i-on { display: block; }
+@media (hover: none) { #${ROOT_ID} .ytms-star { opacity: 1; } }
 #${ROOT_ID} .ytms-tile-title {
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
   font-size: var(--title-size); line-height: 1.4; font-weight: 500; overflow-wrap: anywhere;
@@ -1154,6 +1384,7 @@ html.ytms-dark #${ROOT_ID} {
   // ---------- boot ----------
 
   document.head.append(h('style', { id: 'ytms-style' }, CSS));
+  applyPageSettings(getSettings());
 
   // YouTube is a single-page app that re-renders the action bar freely, so keep re-checking.
   let scheduled = false;
@@ -1173,6 +1404,13 @@ html.ytms-dark #${ROOT_ID} {
 
   // The extension was reloaded, updated or switched off (bridge.js noticed). This copy is now
   // outdated, so take the button down; refreshing the tab loads the current version.
+  // The keyboard shortcut (manifest.json "commands", Alt+Shift+S unless changed), passed on by
+  // background.js and bridge.js: it opens the grid, and closes it again when it's open.
+  window.addEventListener('message', (e) => {
+    if (e.source !== window || e.data?.ytms !== 'open-grid' || stopped) return;
+    toggleModal();
+  });
+
   window.addEventListener('message', (e) => {
     if (e.source !== window || e.data?.ytms !== 'stopped') return;
     stopped = true;

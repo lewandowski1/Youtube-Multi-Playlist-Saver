@@ -31,7 +31,9 @@ $gecko = @"
   },
 "@
 $manifest = [IO.File]::ReadAllText((Join-Path $root 'manifest.json'))
+# Firefox runs the background script as a page ("scripts"), Chrome as a service worker.
 $firefoxManifest = ($manifest -replace '("manifest_version": 3,\r?\n)', "`$1$gecko`n") -replace '\r?\n\s*"minimum_chrome_version": "[^"]*",', ''
+$firefoxManifest = $firefoxManifest -replace '"service_worker": "background.js"', '"scripts": ["background.js"]'
 
 function Write-Zip($zip, $prefix, $manifestText = $null) {
     New-Item -ItemType Directory -Path (Split-Path $zip) -Force | Out-Null

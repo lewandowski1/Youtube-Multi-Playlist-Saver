@@ -32,6 +32,27 @@
       <label for="sort">Sort by</label>
       <select id="sort"></select>
     </div>
+    <p class="hint">Star a playlist in the grid to keep it at the top.</p>
+  </section>
+
+  <section>
+    <h2>Shortcut</h2>
+    <div class="row">
+      <span>Open the grid</span>
+      <span class="keys">
+        <kbd id="shortcut">…</kbd>
+        <button type="button" class="link" id="shortcut-change">Change</button>
+      </span>
+    </div>
+  </section>
+
+  <section>
+    <h2>Under the video</h2>
+    <div class="row">
+      <label for="hideYtSave">Hide YouTube's Save button</label>
+      <input id="hideYtSave" type="checkbox" role="switch" class="switch" data-setting="hideYtSave" aria-describedby="hideYtSave-hint">
+    </div>
+    <p class="hint" id="hideYtSave-hint">Leaves Save+ as the only Save button.</p>
   </section>
 
   <section>
@@ -40,7 +61,7 @@
       <label for="confirmDiscard">Ask before discarding changes</label>
       <input id="confirmDiscard" type="checkbox" role="switch" class="switch" data-setting="confirmDiscard" aria-describedby="confirmDiscard-hint">
     </div>
-    <p class="hint" id="confirmDiscard-hint">When off, clicking outside the grid, the close button or Esc saves your selections. Cancel always discards.</p>
+    <p class="hint" id="confirmDiscard-hint">When off, closing the grid saves your ticks. Cancel always discards them.</p>
   </section>
 
   <section class="links">
