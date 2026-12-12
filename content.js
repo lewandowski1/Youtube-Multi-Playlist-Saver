@@ -20,7 +20,21 @@
     playlist: 'M3 10h11v2H3v-2zm0-4h11v2H3V6zm0 8h7v2H3v-2zm13-1v8l6-4-6-4z',
     image: 'M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z',
     star: 'M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z',
+    label: 'M17.63 5.84C17.27 5.33 16.67 5 16 5L5 5.01C3.9 5.01 3 5.9 3 7v10c0 1.1.9 1.99 2 1.99L16 19c.67 0 1.27-.33 1.63-.84L22 12l-4.37-6.16z',
+    labelOutline: 'M17.63 5.84C17.27 5.33 16.67 5 16 5L5 5.01C3.9 5.01 3 5.9 3 7v10c0 1.1.9 1.99 2 1.99L16 19c.67 0 1.27-.33 1.63-.84L22 12l-4.37-6.16zM16 17H5V7h11l3.55 5L16 17z',
+    up: 'M7.41 15.41 12 10.83l4.59 4.58L18 14l-6-6-6 6z',
+    down: 'M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z',
+    folder: 'M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z',
+    chevron: 'M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z',
+    more: 'M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z',
+    trash: 'M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z',
     starOutline: 'm22 9.24-7.19-.62L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21 12 17.27 18.18 21l-1.63-7.03L22 9.24zM12 15.4l-3.76 2.27 1-4.28-3.32-2.88 4.38-.38L12 6.1l1.71 4.04 4.38.38-3.32 2.88 1 4.28L12 15.4z',
+  };
+  // The categories' colors (settings.js COLORS), as [light theme, dark theme]: muted, so they mark
+  // a group without shouting.
+  const CAT_COLORS = {
+    blue: ['#3b74d9', '#73a6f5'], green: ['#2e9455', '#62c98a'], amber: ['#c0841f', '#e6b45a'], red: ['#cf4f4b', '#f08a85'],
+    purple: ['#8058d0', '#b394f2'], teal: ['#1f8f8b', '#57c9c3'], pink: ['#c4518a', '#ec93bf'], slate: ['#66717f', '#a3adba'],
   };
   const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
@@ -47,6 +61,42 @@
     applyPageSettings(s);
     for (const fn of settingsListeners) fn(s);
   }).observe(document.documentElement, { attributes: true, attributeFilter: [SETTINGS.ATTR] });
+
+  // ---------- categories (chrome.storage.sync too, relayed by bridge.js through their own attribute) ----------
+
+  const getCategories = () => {
+    try {
+      return SETTINGS.normalizeCategories(JSON.parse(document.documentElement.getAttribute(SETTINGS.CATS_ATTR)));
+    } catch {
+      return SETTINGS.normalizeCategories(null);
+    }
+  };
+
+  // Applied at once; sent to the bridge a moment later, so quick changes go out as one write (sync
+  // storage takes 120 writes a minute). Until then the pending copy wins over anything the bridge
+  // publishes, such as the echo of an earlier save.
+  let pendingCats = null;
+  let saveCatsTimer = 0;
+  function saveCategories(next) {
+    pendingCats = SETTINGS.normalizeCategories(next);
+    document.documentElement.setAttribute(SETTINGS.CATS_ATTR, JSON.stringify(pendingCats));
+    clearTimeout(saveCatsTimer);
+    saveCatsTimer = setTimeout(() => {
+      window.postMessage({ ytms: 'save-categories', categories: pendingCats }, location.origin);
+      pendingCats = null;
+    }, 600);
+  }
+
+  const categoryListeners = new Set();
+  new MutationObserver(() => {
+    const raw = document.documentElement.getAttribute(SETTINGS.CATS_ATTR);
+    if (pendingCats && raw !== JSON.stringify(pendingCats)) {
+      document.documentElement.setAttribute(SETTINGS.CATS_ATTR, JSON.stringify(pendingCats));
+      return;
+    }
+    const cats = getCategories();
+    for (const fn of categoryListeners) fn(cats);
+  }).observe(document.documentElement, { attributes: true, attributeFilter: [SETTINGS.CATS_ATTR] });
 
   // Settings for the page itself, not the dialog: hiding YouTube's own Save button.
   function applyPageSettings(s) {
@@ -595,6 +645,20 @@
       icon(ICONS.image),
       'Thumbnails',
     );
+    const starToggle = h(
+      'button',
+      { class: 'ytms-btn ytms-toggle', type: 'button', onclick: () => saveSettings({ pinStarred: !state.settings.pinStarred }) },
+      icon(ICONS.star),
+      'Starred first',
+    );
+    const groupToggle = h(
+      'button',
+      { class: 'ytms-btn ytms-toggle', type: 'button', onclick: () => saveSettings({ groupByCategory: !state.settings.groupByCategory }) },
+      icon(ICONS.label),
+      'Categories',
+    );
+    // The tag and color menus: one at a time, positioned next to the button that opened it.
+    const menu = h('div', { class: 'ytms-menu', role: 'menu', hidden: true });
 
     const createName = h('input', {
       class: 'ytms-field ytms-grow',
@@ -627,7 +691,7 @@
     const counts = h('span', { class: 'ytms-counts' });
     const summary = h('span', { class: 'ytms-summary', 'aria-live': 'polite' });
     const saveLabel = h('span', {}, 'Save');
-    const saveBtn = h('button', { class: 'ytms-btn ytms-primary', type: 'button', disabled: true, onclick: () => apply() }, spinner(), saveLabel);
+    const saveBtn = h('button', { class: 'ytms-btn ytms-primary', type: 'button', disabled: true, onclick: () => save() }, spinner(), saveLabel);
     const cancelBtn = h('button', { class: 'ytms-btn', type: 'button', onclick: () => close() }, 'Cancel');
     const newBtn = h('button', { class: 'ytms-btn', type: 'button', disabled: true, onclick: () => showCreate() }, icon(ICONS.plus), 'New playlist');
     // While saving: a bar along the top of the footer that fills as each change is done.
@@ -644,7 +708,7 @@
           h('h2', { id: 'ytms-heading' }, 'Save to playlists'),
           h('button', { class: 'ytms-btn ytms-icon-btn', type: 'button', 'aria-label': 'Close', onclick: () => requestClose() }, icon(ICONS.close))),
         h('div', { class: 'ytms-video' }, currentVideoTitle()),
-        h('div', { class: 'ytms-row' }, search, sortSelect, columnsSelect, sizeSelect, thumbsToggle),
+        h('div', { class: 'ytms-row' }, search, sortSelect, columnsSelect, sizeSelect, thumbsToggle, starToggle, groupToggle),
         createRow,
       ),
       h('div', { class: 'ytms-body' }, message, grid),
@@ -662,9 +726,13 @@
       ),
     );
 
-    const root = h('div', { id: ROOT_ID }, dialog);
+    const root = h('div', { id: ROOT_ID }, dialog, menu);
     // Close on backdrop press (mousedown, so a drag that ends outside the dialog doesn't close it).
     root.addEventListener('mousedown', (e) => {
+      if (!menu.hidden && !menu.contains(e.target)) {
+        if (!menuAnchor?.contains(e.target)) closeMenu();
+        if (e.target === root) return;
+      }
       if (e.target === root) requestClose();
     });
     // Keep YouTube's hotkeys (k, j, l, f, m, space, numbers…) from firing while the dialog has focus.
@@ -672,8 +740,10 @@
     root.addEventListener('keyup', (e) => e.stopPropagation());
     root.addEventListener('keypress', (e) => e.stopPropagation());
 
+    state.cats = getCategories();
     applySettings(getSettings());
     settingsListeners.add(applySettings);
+    categoryListeners.add(applyCategories);
     closeOpenModal = () => requestClose();
     document.body.append(root);
     document.documentElement.classList.add('ytms-lock');
@@ -701,6 +771,7 @@
 
     function makeTile(p) {
       p.metaEl = h('span', { class: 'ytms-tile-meta' });
+      p.catEl = h('span', { class: 'ytms-tile-cat', hidden: true });
       p.imgEl = h('img', {
         alt: '',
         loading: 'lazy',
@@ -713,7 +784,7 @@
         'button',
         { class: 'ytms-tile', type: 'button', role: 'checkbox', title: p.title, onclick: () => toggle(p) },
         h('span', { class: 'ytms-thumb' }, icon(ICONS.playlist), p.imgEl, h('span', { class: 'ytms-check' }, icon(ICONS.check)), spinner()),
-        h('span', { class: 'ytms-tile-text' }, h('span', { class: 'ytms-tile-title' }, p.title), p.metaEl),
+        h('span', { class: 'ytms-tile-text' }, h('span', { class: 'ytms-tile-title' }, p.title), p.metaEl, p.catEl),
       );
       // The star sits in the tile's top-right corner, beside the tile rather than in it (a button
       // can't hold another button). It shows on hover, and stays on once the playlist is starred.
@@ -722,9 +793,12 @@
       const filled = icon(ICONS.star);
       filled.classList.add('ytms-i-on');
       p.starEl = h('button', { class: 'ytms-star', type: 'button', onclick: () => toggleFavorite(p) }, outline, filled);
-      p.el = h('div', { class: 'ytms-cell' }, p.tile, p.starEl);
+      // The tag, in the bottom-right corner, picks the playlist's category (shown on hover too).
+      p.tagEl = h('button', { class: 'ytms-tag', type: 'button', 'aria-haspopup': 'menu', onclick: () => openCategoryMenu(p) }, icon(ICONS.labelOutline));
+      p.el = h('div', { class: 'ytms-cell' }, p.tile, p.starEl, p.tagEl);
       updateTile(p);
       updateStar(p);
+      updateCategory(p, false);
     }
 
     const isFavorite = (p) => state.settings.favorites.includes(p.id);
@@ -734,7 +808,7 @@
       p.starEl.classList.toggle('is-on', on);
       p.starEl.setAttribute('aria-pressed', String(on));
       const label = on ? `Unstar “${p.title}”` : `Star “${p.title}” to keep it at the top`;
-      p.starEl.title = on ? 'Starred: kept at the top. Click to unstar' : 'Star: keep it at the top';
+      p.starEl.title = on ? 'Starred. Click to unstar' : 'Star: keep it at the top';
       p.starEl.setAttribute('aria-label', label);
     }
 
@@ -753,13 +827,19 @@
     }
 
     function applySettings(s) {
-      const resort = s.sort !== state.settings?.sort || String(s.favorites) !== String(state.settings?.favorites);
+      const was = state.settings;
+      const resort = s.sort !== was?.sort || String(s.favorites) !== String(was?.favorites)
+        || s.pinStarred !== was?.pinStarred || s.groupByCategory !== was?.groupByCategory || s.categoryStyle !== was?.categoryStyle;
       state.settings = s;
       sortSelect.value = s.sort;
       columnsSelect.value = s.columns;
       sizeSelect.value = s.size;
       thumbsToggle.setAttribute('aria-pressed', String(s.thumbnails));
       thumbsToggle.title = s.thumbnails ? 'Hide playlist thumbnails' : 'Show playlist thumbnails';
+      starToggle.setAttribute('aria-pressed', String(s.pinStarred));
+      starToggle.title = s.pinStarred ? 'Starred playlists come first. Click to sort them with the rest' : 'Put starred playlists first';
+      groupToggle.setAttribute('aria-pressed', String(s.groupByCategory));
+      groupToggle.title = s.groupByCategory ? 'Playlists are grouped by category. Click to show one list' : 'Group playlists by category';
       dialog.dataset.size = s.size;
       dialog.dataset.columns = s.columns;
       dialog.style.setProperty('--cols', s.columns === 'auto' ? '' : s.columns);
@@ -830,18 +910,401 @@
       if (p.status === 'error') p.status = null;
       updateTile(p);
       updateFooter();
+      updateFolders();
+    }
+
+    // ---------- categories in the grid ----------
+    // With "Categories" on (and categories made), the grid shows: Starred (when "Starred first" is on),
+    // then each category in the user's order, then Other. Every group keeps the chosen sort, so with
+    // "Recently saved to" the playlist used last comes first in its group. Starred playlists show only
+    // under Starred, with their category's color and name.
+
+    const catOf = (p) => state.cats.list.find((c) => c.id === state.cats.of[p.id]) ?? null;
+
+    function applyCategories(cats) {
+      state.cats = cats;
+      if (state.loaded) layout();
+    }
+
+    function updateCategory(p, underItsHeading, inFolder = false) {
+      const c = catOf(p);
+      p.el.className = c ? `ytms-cell has-cat cat-${c.color}${inFolder ? ' in-folder' : ''}` : 'ytms-cell';
+      p.catEl.textContent = c && !underItsHeading ? c.name : '';
+      p.catEl.hidden = !p.catEl.textContent;
+      p.tagEl.classList.toggle('is-on', Boolean(c));
+      p.tagEl.title = c ? `Category: ${c.name}` : 'Add to a category';
+      p.tagEl.setAttribute('aria-label', c ? `Category of “${p.title}”: ${c.name}` : `Add “${p.title}” to a category`);
+    }
+
+    function groupsFor(list) {
+      const s = state.settings;
+      if (!s.groupByCategory || !state.cats.list.length) return [{ key: null, items: list }];
+      const starred = new Set(s.pinStarred ? s.favorites : []);
+      const groups = [{ key: 'starred', title: 'Starred', items: [] }];
+      const byCat = new Map();
+      for (const c of state.cats.list) {
+        const g = { key: c.id, cat: c, items: [] };
+        byCat.set(c.id, g);
+        groups.push(g);
+      }
+      const other = { key: 'other', title: 'Other', items: [] };
+      groups.push(other);
+      for (const p of list) {
+        const g = byCat.get(catOf(p)?.id);
+        if (g) g.members = (g.members ?? 0) + 1; // starred ones too
+        (starred.has(p.id) ? groups[0] : g ?? other).items.push(p);
+      }
+      return groups;
     }
 
     function layout() {
-      const list = sortPlaylists(state.playlists, state.settings.sort, state.settings.favorites);
+      const s = state.settings;
+      const list = sortPlaylists(state.playlists, s.sort, s.pinStarred ? s.favorites : []);
+      const focused = grid.contains(document.activeElement) ? document.activeElement : null;
+      const nodes = [];
       let shown = 0;
-      for (const p of list) {
-        p.el.hidden = Boolean(state.query) && !p.title.toLowerCase().includes(state.query);
-        if (!p.el.hidden) shown++;
+      folders.clear();
+      if (s.groupByCategory && state.cats.list.length && s.categoryStyle === 'folders') {
+        shown = layoutFolders(list, nodes);
+      } else for (const g of groupsFor(list)) {
+        let visible = 0;
+        for (const p of g.items) {
+          p.el.hidden = Boolean(state.query) && !p.title.toLowerCase().includes(state.query);
+          if (!p.el.hidden) visible++;
+          updateCategory(p, Boolean(g.cat));
+        }
+        shown += visible;
+        g.count = state.query ? visible : g.items.length; // while searching: the matches
+        if (g.key) {
+          const head = groupHeader(g);
+          // A group with nothing to show is hidden, such as a category whose playlists are all starred.
+          // Only a category with no playlists at all stays, saying how to fill it, so it can still be
+          // renamed or deleted.
+          head.hidden = state.query ? !visible : !g.items.length && !(g.cat && !g.members);
+          nodes.push(head);
+        }
+        nodes.push(...g.items.map((p) => p.el));
       }
-      grid.append(...list.map((p) => p.el));
+      grid.replaceChildren(...nodes);
+      updateFolders();
+      if (focused?.isConnected) focused.focus({ preventScroll: true });
       message.hidden = shown > 0;
       if (!shown) message.textContent = `No playlists match “${search.value.trim()}”`;
+    }
+
+    // ---------- categories as folders ----------
+    // "Categories as: Folders" in the popup. The grid shows the starred playlists, then a folder card per
+    // category (in the user's order), then the playlists without one. A folder opens in place: its
+    // playlists follow its card, tinted in its color. Which folders are open is remembered on this
+    // computer (youtube.com's localStorage). While searching, folders with matches open by themselves.
+    const OPEN_KEY = 'ytms:open-folders';
+    const folders = new Map(); // category id -> { meta, card, items }
+
+    function layoutFolders(list, nodes) {
+      const starred = new Set(state.settings.pinStarred ? state.settings.favorites : []);
+      const open = new Set(readStore(OPEN_KEY) || []);
+      const matches = (p) => !state.query || p.title.toLowerCase().includes(state.query);
+      const inside = new Map(state.cats.list.map((c) => [c.id, []]));
+      const members = new Map();
+      const top = [];
+      const rest = [];
+      for (const p of list) {
+        const c = catOf(p);
+        if (c) members.set(c.id, (members.get(c.id) ?? 0) + 1);
+        if (starred.has(p.id)) top.push(p);
+        else if (c) inside.get(c.id).push(p);
+        else rest.push(p);
+      }
+      let shown = 0;
+      const loose = (p) => {
+        p.el.hidden = !matches(p);
+        if (!p.el.hidden) shown++;
+        updateCategory(p, false);
+        nodes.push(p.el);
+      };
+      top.forEach(loose);
+      for (const c of state.cats.list) {
+        const items = inside.get(c.id);
+        const found = items.filter(matches);
+        const isOpen = state.query ? found.length > 0 : open.has(c.id);
+        const card = folderCard(c, items, isOpen);
+        // Hidden like a heading would be: no matches, or all its playlists starred. A category with
+        // no playlists at all stays, so it can still be renamed or deleted.
+        card.hidden = state.query ? !found.length : !items.length && Boolean(members.get(c.id));
+        nodes.push(card);
+        for (const p of items) {
+          p.el.hidden = !isOpen || !matches(p);
+          if (!p.el.hidden) shown++;
+          updateCategory(p, true, true);
+          nodes.push(p.el);
+        }
+      }
+      rest.forEach(loose);
+      return shown || nodes.some((n) => !n.hidden && n.matches('.ytms-folder-cell')) ? Math.max(shown, 1) : 0;
+    }
+
+    function folderCard(c, items, isOpen) {
+      const meta = h('span', { class: 'ytms-tile-meta' });
+      const chevron = icon(ICONS.chevron);
+      chevron.classList.add('ytms-chevron');
+      const more = h('button', {
+        class: 'ytms-folder-more', type: 'button', title: 'Category options', 'aria-label': `Options for ${c.name}`, 'aria-haspopup': 'menu',
+        onclick: (e) => openFolderMenu(c, e.currentTarget),
+      }, icon(ICONS.more));
+      const card = h('div', { class: `ytms-folder-cell cat-${c.color}` },
+        h('button', {
+          class: `ytms-tile ytms-folder${isOpen ? ' is-open' : ''}`, type: 'button', 'aria-expanded': String(isOpen),
+          title: isOpen ? `Close ${c.name}` : `Open ${c.name}`, onclick: () => toggleFolder(c.id),
+        },
+        h('span', { class: 'ytms-thumb ytms-folder-icon' }, icon(ICONS.folder)),
+        h('span', { class: 'ytms-tile-text' }, h('span', { class: 'ytms-tile-title' }, c.name), meta),
+        chevron),
+        more);
+      folders.set(c.id, { meta, card, items });
+      return card;
+    }
+
+    // A folder's line: how many playlists, how many the video is in (ticks included), and a mark when
+    // a tick inside it hasn't been saved yet.
+    function updateFolders() {
+      for (const { meta, card, items } of folders.values()) {
+        const saved = items.filter(desired).length;
+        meta.textContent = items.length ? `${plural(items.length, 'playlist')}${saved ? ` · saved in ${saved}` : ''}` : 'Empty: add playlists with the tag in their corner';
+        card.firstChild.classList.toggle('has-changes', items.some((p) => p.pending));
+      }
+    }
+
+    function toggleFolder(id) {
+      const open = new Set(readStore(OPEN_KEY) || []);
+      if (open.has(id)) open.delete(id);
+      else open.add(id);
+      writeStore(OPEN_KEY, [...open]);
+      layout();
+    }
+
+    function openFolderMenu(c, anchor) {
+      const i = state.cats.list.findIndex((x) => x.id === c.id);
+      const last = state.cats.list.length - 1;
+      const action = (label, onpick, disabled = false) => h('button', {
+        class: 'ytms-menu-item', type: 'button', role: 'menuitem', disabled,
+        onclick: () => {
+          closeMenu(true);
+          onpick();
+        },
+      }, h('span', { class: 'ytms-menu-label' }, label));
+      const swatches = SETTINGS.COLORS.map((color) => h('button', {
+        class: `ytms-swatch cat-${color}`, type: 'button', role: 'menuitemradio', 'aria-checked': String(color === c.color),
+        'aria-label': color, title: color[0].toUpperCase() + color.slice(1),
+        onclick: () => {
+          closeMenu(true);
+          withCats({ list: state.cats.list.map((x) => (x.id === c.id ? { ...x, color } : x)) });
+        },
+      }));
+      const rename = h('button', {
+        class: 'ytms-menu-item', type: 'button', role: 'menuitem',
+        onclick: () => {
+          const input = h('input', { class: 'ytms-field', value: c.name, maxlength: String(SETTINGS.MAX_NAME), 'aria-label': 'Category name' });
+          input.addEventListener('keydown', (e) => {
+            if (e.key !== 'Enter') return;
+            e.preventDefault();
+            const name = input.value.replace(/\s+/g, ' ').trim();
+            closeMenu(true);
+            if (name && name !== c.name) withCats({ list: state.cats.list.map((x) => (x.id === c.id ? { ...x, name } : x)) });
+          });
+          showMenu(anchor, [h('div', { class: 'ytms-menu-title' }, 'Rename'), input], false);
+          input.focus();
+          input.select();
+        },
+      }, h('span', { class: 'ytms-menu-label' }, 'Rename…'));
+      showMenu(anchor, [
+        h('div', { class: 'ytms-menu-title' }, c.name),
+        h('div', { class: 'ytms-swatches' }, swatches),
+        h('div', { class: 'ytms-menu-sep' }),
+        rename,
+        action('Move earlier', () => moveCategory(c, -1), i === 0),
+        action('Move later', () => moveCategory(c, 1), i === last),
+        action('Delete category', () => deleteCategory(c)),
+      ]);
+    }
+
+    // A heading per group. A category's has its color dot (click: change the color), its name
+    // (click: rename), the count, and, on hover, move up, move down and delete.
+    const headers = new Map();
+    function groupHeader(g) {
+      const old = headers.get(g.key);
+      if (old && state.renaming === g.key) return old; // being renamed: leave the text box alone
+      const count = h('span', { class: 'ytms-group-count' }, String(g.count));
+      let el;
+      if (!g.cat) {
+        el = h('div', { class: `ytms-group is-${g.key}`, role: 'heading', 'aria-level': '3' },
+          g.key === 'starred' ? icon(ICONS.star) : null, h('span', { class: 'ytms-group-name' }, g.title), count);
+      } else {
+        const c = g.cat;
+        const i = state.cats.list.findIndex((x) => x.id === c.id);
+        const action = (label, d, onclick, disabled = false) => h('button', {
+          class: 'ytms-group-btn', type: 'button', title: label, 'aria-label': `${label}: ${c.name}`, disabled, onclick,
+        }, icon(d));
+        el = h('div', { class: `ytms-group cat-${c.color}`, role: 'heading', 'aria-level': '3' },
+          h('button', { class: 'ytms-group-dot', type: 'button', title: 'Change the color', 'aria-label': `Color of ${c.name}`, 'aria-haspopup': 'menu', onclick: (e) => openColorMenu(c, e.currentTarget) }),
+          h('button', { class: 'ytms-group-name', type: 'button', title: 'Rename', onclick: (e) => startRename(c, e.currentTarget) }, c.name),
+          count,
+          g.items.length ? null : h('span', { class: 'ytms-group-empty' }, 'Empty: add playlists with the tag in their corner'),
+          h('span', { class: 'ytms-group-actions' },
+            action('Move up', ICONS.up, () => moveCategory(c, -1), i === 0),
+            action('Move down', ICONS.down, () => moveCategory(c, 1), i === state.cats.list.length - 1),
+            action('Delete category', ICONS.trash, () => deleteCategory(c))));
+      }
+      headers.set(g.key, el);
+      return el;
+    }
+
+    const withCats = (patch) => saveCategories({ list: state.cats.list, of: state.cats.of, ...patch });
+
+    function startRename(c, nameBtn) {
+      const input = h('input', { class: 'ytms-field ytms-group-input', value: c.name, maxlength: String(SETTINGS.MAX_NAME), 'aria-label': 'Category name' });
+      state.renaming = c.id;
+      nameBtn.replaceWith(input);
+      input.focus();
+      input.select();
+      let done = false;
+      const finish = (keep) => {
+        if (done) return;
+        done = true;
+        state.renaming = null;
+        const name = input.value.replace(/\s+/g, ' ').trim();
+        if (keep && name && name !== c.name) withCats({ list: state.cats.list.map((x) => (x.id === c.id ? { ...x, name } : x)) });
+        else layout();
+      };
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          finish(true);
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          finish(false);
+        }
+      });
+      input.addEventListener('blur', () => finish(true));
+    }
+
+    function moveCategory(c, by) {
+      const list = [...state.cats.list];
+      const i = list.findIndex((x) => x.id === c.id);
+      const j = i + by;
+      if (j < 0 || j >= list.length) return;
+      [list[i], list[j]] = [list[j], list[i]];
+      withCats({ list });
+    }
+
+    function deleteCategory(c) {
+      const n = Object.values(state.cats.of).filter((id) => id === c.id).length;
+      if (n && !window.confirm(`Delete the category “${c.name}”? Its ${plural(n, 'playlist')} move to Other.`)) return;
+      withCats({
+        list: state.cats.list.filter((x) => x.id !== c.id),
+        of: Object.fromEntries(Object.entries(state.cats.of).filter(([, id]) => id !== c.id)),
+      });
+    }
+
+    function assignCategory(p, id) {
+      const of = { ...state.cats.of };
+      if (id && of[p.id] !== id && Object.values(of).filter((x) => x === id).length >= SETTINGS.MAX_PER_CATEGORY) {
+        toast(`A category can hold up to ${SETTINGS.MAX_PER_CATEGORY} playlists`);
+        return;
+      }
+      if (id) of[p.id] = id;
+      else delete of[p.id];
+      withCats({ of });
+    }
+
+    function createCategory(name, p) {
+      const existing = state.cats.list.find((c) => c.name.toLowerCase() === name.toLowerCase());
+      if (existing) {
+        assignCategory(p, existing.id);
+        return;
+      }
+      if (state.cats.list.length >= SETTINGS.MAX_CATEGORIES) {
+        toast(`You can make up to ${SETTINGS.MAX_CATEGORIES} categories`);
+        return;
+      }
+      const used = new Set(state.cats.list.map((c) => c.color));
+      const color = SETTINGS.COLORS.find((x) => !used.has(x)) ?? SETTINGS.COLORS[state.cats.list.length % SETTINGS.COLORS.length];
+      const id = `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
+      withCats({ list: [...state.cats.list, { id, name, color }], of: { ...state.cats.of, [p.id]: id } });
+    }
+
+    // ---------- the menus ----------
+
+    let menuAnchor = null;
+    function showMenu(anchor, children, focusFirst = true) {
+      closeMenu();
+      menuAnchor = anchor;
+      anchor.setAttribute('aria-expanded', 'true');
+      menu.replaceChildren(...children.filter(Boolean));
+      menu.hidden = false;
+      const a = anchor.getBoundingClientRect();
+      const m = menu.getBoundingClientRect();
+      const left = Math.min(Math.max(8, a.right - m.width), innerWidth - m.width - 8);
+      const below = a.bottom + 4 + m.height <= innerHeight - 8;
+      menu.style.left = `${left}px`;
+      menu.style.top = `${below ? a.bottom + 4 : Math.max(8, a.top - 4 - m.height)}px`;
+      if (focusFirst) menu.querySelector('button, input')?.focus({ preventScroll: true });
+    }
+
+    function closeMenu(refocus = false) {
+      if (menu.hidden) return;
+      menu.hidden = true;
+      menuAnchor?.setAttribute('aria-expanded', 'false');
+      if (refocus && menuAnchor?.isConnected) menuAnchor.focus({ preventScroll: true });
+      menuAnchor = null;
+    }
+
+    function menuItem(label, color, checked, onpick) {
+      return h('button', {
+        class: 'ytms-menu-item', type: 'button', role: 'menuitemradio', 'aria-checked': String(checked),
+        onclick: () => {
+          closeMenu(true);
+          onpick();
+        },
+      }, h('span', { class: `ytms-menu-dot${color ? ` cat-${color}` : ''}` }), h('span', { class: 'ytms-menu-label' }, label), checked ? icon(ICONS.check) : null);
+    }
+
+    function openCategoryMenu(p) {
+      const current = catOf(p);
+      const full = state.cats.list.length >= SETTINGS.MAX_CATEGORIES;
+      const input = full ? null : h('input', {
+        class: 'ytms-field', placeholder: 'New category…', maxlength: String(SETTINGS.MAX_NAME), 'aria-label': 'New category name',
+      });
+      input?.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        const name = input.value.replace(/\s+/g, ' ').trim();
+        if (!name) return;
+        closeMenu(true);
+        createCategory(name, p);
+      });
+      const items = state.cats.list.map((c) => menuItem(c.name, c.color, current?.id === c.id, () => assignCategory(p, c.id)));
+      showMenu(p.tagEl, [
+        h('div', { class: 'ytms-menu-title' }, 'Category'),
+        ...items,
+        items.length ? menuItem('No category', null, !current, () => assignCategory(p, null)) : null,
+        items.length && input ? h('div', { class: 'ytms-menu-sep' }) : null,
+        input,
+        items.length ? null : h('div', { class: 'ytms-menu-hint' }, 'Type a name, like Music or Tutorials, and press Enter'),
+      ]);
+      if (!items.length) input?.focus();
+    }
+
+    function openColorMenu(c, anchor) {
+      const swatches = SETTINGS.COLORS.map((color) => h('button', {
+        class: `ytms-swatch cat-${color}`, type: 'button', role: 'menuitemradio', 'aria-checked': String(color === c.color),
+        'aria-label': color, title: color[0].toUpperCase() + color.slice(1),
+        onclick: () => {
+          closeMenu(true);
+          withCats({ list: state.cats.list.map((x) => (x.id === c.id ? { ...x, color } : x)) });
+        },
+      }));
+      showMenu(anchor, [h('div', { class: 'ytms-menu-title' }, `Color of ${c.name}`), h('div', { class: 'ytms-swatches' }, swatches)]);
     }
 
     function updateFooter(note) {
@@ -872,6 +1335,7 @@
     function refresh(note) {
       for (const p of state.playlists) updateTile(p);
       updateFooter(note);
+      updateFolders();
     }
 
     async function apply() {
@@ -1001,6 +1465,15 @@
       close();
     }
 
+    // Save (and Ctrl+Enter). With background saving on ("Ask before discarding changes" off, the
+    // default), the grid closes at once and the save carries on behind it, shown on the Save+ button,
+    // so there's nothing to wait for. With it off, the grid stays open until the save is done.
+    function save() {
+      if (state.busy || !pendingCount()) return;
+      apply(); // starts at once (state.busy), then goes on after the dialog is gone
+      if (!state.settings.confirmDiscard) toBackground();
+    }
+
     // The ring on the Save+ button shows the rest (showSaving).
     function toBackground() {
       state.background = true;
@@ -1014,6 +1487,7 @@
 
     function remove() {
       settingsListeners.delete(applySettings);
+      categoryListeners.delete(applyCategories);
       closeOpenModal = null;
       root.remove();
       document.documentElement.classList.remove('ytms-lock');
@@ -1025,7 +1499,9 @@
       if (e.isComposing) return;
       if (e.key === 'Escape') {
         e.preventDefault();
-        if (e.target === search && search.value) {
+        if (!menu.hidden) {
+          closeMenu(true);
+        } else if (e.target === search && search.value) {
           search.value = '';
           search.dispatchEvent(new Event('input'));
         } else if (!createRow.hidden) {
@@ -1035,7 +1511,7 @@
         }
       } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
         e.preventDefault();
-        apply();
+        save();
       } else if (e.key === 'Enter' && e.target === createName) {
         e.preventDefault();
         doCreate();
@@ -1326,7 +1802,104 @@ html.ytms-dark #${ROOT_ID} {
 #${ROOT_ID} .ytms-star:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 #${ROOT_ID} .ytms-star .ytms-i-on, #${ROOT_ID} .ytms-star.is-on .ytms-i-off { display: none; }
 #${ROOT_ID} .ytms-star.is-on .ytms-i-on { display: block; }
-@media (hover: none) { #${ROOT_ID} .ytms-star { opacity: 1; } }
+@media (hover: none) { #${ROOT_ID} .ytms-star, #${ROOT_ID} .ytms-tag { opacity: 1; } }
+
+/* ---------- categories ---------- */
+${Object.entries(CAT_COLORS).map(([name, [light, dark]]) => `#${ROOT_ID} .cat-${name} { --c: ${light}; } html.ytms-dark #${ROOT_ID} .cat-${name} { --c: ${dark}; }`).join('\n')}
+/* A playlist in a category: a stripe of its color down the tile's left edge. */
+#${ROOT_ID} .ytms-cell.has-cat > .ytms-tile { box-shadow: inset 3px 0 0 var(--c); }
+#${ROOT_ID} .ytms-tile-cat { font-size: var(--meta-size); line-height: 1.35; font-weight: 500; color: var(--c); }
+#${ROOT_ID} .ytms-tag {
+  position: absolute; right: 2px; bottom: 2px; z-index: 1;
+  display: flex; align-items: center; justify-content: center;
+  width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%;
+  background: transparent; color: var(--muted); cursor: pointer;
+  opacity: 0; transition: opacity .12s, background .12s;
+}
+#${ROOT_ID} .ytms-tag svg { width: 16px; height: 16px; }
+#${ROOT_ID} .ytms-cell:hover .ytms-tag, #${ROOT_ID} .ytms-tag:focus-visible, #${ROOT_ID} .ytms-tag[aria-expanded="true"] { opacity: 1; }
+#${ROOT_ID} .ytms-tag:hover, #${ROOT_ID} .ytms-tag[aria-expanded="true"] { background: var(--thumb); color: var(--fg); }
+#${ROOT_ID} .ytms-tag.is-on { color: var(--c); }
+#${ROOT_ID} .ytms-tag:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* Star and tag sit in opposite corners; a compact tile needs the room for both. */
+#${ROOT_ID} .no-thumbs .ytms-tile { min-height: 52px; }
+
+/* Group headings across the whole grid. */
+#${ROOT_ID} .ytms-group {
+  grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; min-height: 30px;
+  margin-top: 10px; padding: 0 2px 4px;
+  border-bottom: 1px solid color-mix(in srgb, var(--c, var(--muted)) 35%, transparent);
+  color: var(--fg); font-size: 13px; font-weight: 600;
+}
+#${ROOT_ID} .ytms-group:first-child { margin-top: 0; }
+#${ROOT_ID} .ytms-group > svg { width: 16px; height: 16px; color: #f2a900; }
+#${ROOT_ID} .ytms-group-dot { flex: none; width: 12px; height: 12px; padding: 0; border: 0; border-radius: 50%; background: var(--c); cursor: pointer; }
+#${ROOT_ID} .ytms-group-dot:hover { box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 30%, transparent); }
+#${ROOT_ID} button.ytms-group-name { padding: 2px 6px; margin-left: -4px; border: 0; border-radius: 6px; background: none; color: var(--c); font: inherit; cursor: text; }
+#${ROOT_ID} button.ytms-group-name:hover { background: var(--tile); }
+#${ROOT_ID} .ytms-group-input { height: 28px; width: 220px; padding: 0 8px; font-weight: 600; }
+#${ROOT_ID} .ytms-group-count { color: var(--muted); font-size: 12px; font-weight: 400; }
+#${ROOT_ID} .ytms-group-empty { color: var(--muted); font-size: 12px; font-weight: 400; }
+#${ROOT_ID} .ytms-group-actions { display: flex; gap: 2px; margin-left: auto; opacity: 0; transition: opacity .12s; }
+#${ROOT_ID} .ytms-group:hover .ytms-group-actions, #${ROOT_ID} .ytms-group:focus-within .ytms-group-actions { opacity: 1; }
+#${ROOT_ID} .ytms-group-btn {
+  display: flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0;
+  border: 0; border-radius: 50%; background: transparent; color: var(--muted); cursor: pointer;
+}
+#${ROOT_ID} .ytms-group-btn svg { width: 18px; height: 18px; }
+#${ROOT_ID} .ytms-group-btn:hover { background: var(--tile); color: var(--fg); }
+#${ROOT_ID} .ytms-group-btn:disabled { opacity: .3; cursor: default; background: none; }
+@media (hover: none) { #${ROOT_ID} .ytms-group-actions { opacity: 1; } }
+
+/* Categories as folders: a card in the grid, tinted in its color, that opens in place. */
+#${ROOT_ID} .ytms-folder-cell { position: relative; display: grid; min-width: 0; }
+#${ROOT_ID} .ytms-tile.ytms-folder { min-width: 0; box-shadow: inset 3px 0 0 var(--c); background: color-mix(in srgb, var(--c) 12%, var(--tile)); }
+#${ROOT_ID} .ytms-tile.ytms-folder:hover { background: color-mix(in srgb, var(--c) 18%, var(--tile)); }
+#${ROOT_ID} .ytms-tile.ytms-folder.has-changes { border-color: var(--accent); }
+#${ROOT_ID} .ytms-folder .ytms-folder-icon { background: color-mix(in srgb, var(--c) 22%, transparent); color: var(--c); }
+#${ROOT_ID} .ytms-folder .ytms-folder-icon > svg { width: 26px; height: 26px; opacity: 1; }
+#${ROOT_ID} .ytms-folder .ytms-tile-title { font-weight: 600; }
+#${ROOT_ID} .ytms-folder .ytms-chevron { width: 20px; height: 20px; margin-left: auto; color: var(--muted); transition: transform .15s; }
+#${ROOT_ID} .ytms-folder.is-open .ytms-chevron { transform: rotate(180deg); }
+#${ROOT_ID} .no-thumbs .ytms-folder .ytms-folder-icon { width: 20px; height: 20px; background: none; }
+#${ROOT_ID} .no-thumbs .ytms-folder .ytms-folder-icon > svg { display: block; width: 20px; height: 20px; }
+#${ROOT_ID} .ytms-folder-more {
+  position: absolute; top: 2px; right: 2px; z-index: 1; display: flex; align-items: center; justify-content: center;
+  width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--muted);
+  cursor: pointer; opacity: 0; transition: opacity .12s, background .12s;
+}
+#${ROOT_ID} .ytms-folder-more svg { width: 18px; height: 18px; }
+#${ROOT_ID} .ytms-folder-cell:hover .ytms-folder-more, #${ROOT_ID} .ytms-folder-more:focus-visible, #${ROOT_ID} .ytms-folder-more[aria-expanded="true"] { opacity: 1; }
+#${ROOT_ID} .ytms-folder-more:hover, #${ROOT_ID} .ytms-folder-more[aria-expanded="true"] { background: var(--thumb); color: var(--fg); }
+@media (hover: none) { #${ROOT_ID} .ytms-folder-more { opacity: 1; } }
+/* The playlists of an open folder: a faint wash of its color, so they read as its contents. */
+#${ROOT_ID} .ytms-cell.in-folder > .ytms-tile:not(.is-on) { background: color-mix(in srgb, var(--c) 6%, var(--tile)); }
+#${ROOT_ID} .ytms-cell.in-folder > .ytms-tile:not(.is-on):hover { background: color-mix(in srgb, var(--c) 10%, var(--tile-hover)); }
+#${ROOT_ID} .ytms-menu-item:disabled { opacity: .4; cursor: default; background: none; }
+
+/* The tag and color menus. */
+#${ROOT_ID} .ytms-menu {
+  position: absolute; z-index: 2; display: flex; flex-direction: column; gap: 2px;
+  min-width: 210px; max-width: 280px; max-height: min(360px, calc(100vh - 16px)); overflow-y: auto;
+  padding: 6px; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--bg); color: var(--fg); box-shadow: 0 10px 32px rgba(0,0,0,.35);
+}
+#${ROOT_ID} .ytms-menu-title { padding: 4px 8px 6px; color: var(--muted); font-size: 12px; font-weight: 600; }
+#${ROOT_ID} .ytms-menu-item {
+  display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 8px; border: 0; border-radius: 6px;
+  background: transparent; color: var(--fg); font: inherit; text-align: left; cursor: pointer;
+}
+#${ROOT_ID} .ytms-menu-item:hover, #${ROOT_ID} .ytms-menu-item:focus-visible { background: var(--tile); outline: none; }
+#${ROOT_ID} .ytms-menu-item svg { width: 16px; height: 16px; margin-left: auto; color: var(--accent); }
+#${ROOT_ID} .ytms-menu-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#${ROOT_ID} .ytms-menu-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; box-sizing: border-box; border: 1.5px solid var(--muted); }
+#${ROOT_ID} .ytms-menu-dot[class*="cat-"] { border: 0; background: var(--c); }
+#${ROOT_ID} .ytms-menu-sep { height: 1px; margin: 4px 2px; background: var(--line); }
+#${ROOT_ID} .ytms-menu .ytms-field { width: 100%; height: 34px; }
+#${ROOT_ID} .ytms-menu-hint { padding: 6px 4px 2px; color: var(--muted); font-size: 12px; }
+#${ROOT_ID} .ytms-swatches { display: grid; grid-template-columns: repeat(4, 30px); gap: 8px; padding: 4px 6px 6px; }
+#${ROOT_ID} .ytms-swatch { width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; background: var(--c); cursor: pointer; }
+#${ROOT_ID} .ytms-swatch[aria-checked="true"], #${ROOT_ID} .ytms-swatch:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--c); }
 #${ROOT_ID} .ytms-tile-title {
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
   font-size: var(--title-size); line-height: 1.4; font-weight: 500; overflow-wrap: anywhere;

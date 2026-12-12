@@ -23,9 +23,10 @@ Saving a video to several playlists on YouTube means opening the Save menu again
 • Playlist covers, so you can spot the right one at a glance (or switch them off for a compact list)
 • 3 to 6 columns, or Auto to fit your window, with small, medium or large cards
 • Sort by recently saved to, or by name, and star your favourite playlists to keep them at the top
+• Your own categories (Music, Tutorials, anything) with muted colors, as groups or folder cards
 • Search to filter: Enter ticks the top match, Ctrl+Enter saves
 • Keyboard shortcut: Alt+Shift+S opens the grid (change it in your browser's shortcut settings)
-• Close the grid while it saves and it carries on in the background, with the progress on the Save+ button
+• Save closes the grid at once and saves in the background, with the progress on the Save+ button
 • Create a new playlist and save the video to it straight away
 • Hide YouTube's own Save button if you like, leaving Save+
 • Follows YouTube's light and dark theme

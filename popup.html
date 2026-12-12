@@ -32,7 +32,19 @@
       <label for="sort">Sort by</label>
       <select id="sort"></select>
     </div>
-    <p class="hint">Star a playlist in the grid to keep it at the top.</p>
+    <div class="row">
+      <label for="pinStarred">Starred first</label>
+      <input id="pinStarred" type="checkbox" role="switch" class="switch" data-setting="pinStarred">
+    </div>
+    <div class="row">
+      <label for="groupByCategory">Group by category</label>
+      <input id="groupByCategory" type="checkbox" role="switch" class="switch" data-setting="groupByCategory">
+    </div>
+    <div class="row">
+      <span id="categoryStyle-label">Categories as</span>
+      <div class="seg" role="radiogroup" aria-labelledby="categoryStyle-label" data-setting="categoryStyle"></div>
+    </div>
+    <p class="hint">In the grid, the ☆ in a playlist's corner stars it, and the tag in the other corner gives it a category.</p>
   </section>
 
   <section>
@@ -61,7 +73,7 @@
       <label for="confirmDiscard">Ask before discarding changes</label>
       <input id="confirmDiscard" type="checkbox" role="switch" class="switch" data-setting="confirmDiscard" aria-describedby="confirmDiscard-hint">
     </div>
-    <p class="hint" id="confirmDiscard-hint">When off, closing the grid saves your ticks. Cancel always discards them.</p>
+    <p class="hint" id="confirmDiscard-hint">When off, Save closes the grid at once and saves in the background, and so does closing it. Cancel always discards your ticks.</p>
   </section>
 
   <section class="links">
