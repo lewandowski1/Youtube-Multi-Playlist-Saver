@@ -1,6 +1,6 @@
 # Playlist Multi-Save
 
-A Chrome extension that adds a **Save+** button next to Like / Share on YouTube watch pages. It opens a wide grid of all your playlists so you can tick several and save to all of them at once.
+A Chrome and Firefox extension that adds a **Save+** button next to Like / Share on YouTube videos, and in the column of buttons beside a Short. It opens a wide grid of all your playlists so you can tick several and save to all of them at once.
 
 - Tick or untick any number of playlists, then **Save** applies them all in one go
 - While it saves, a spinner on each playlist shows the one being added or removed ("Waiting…" for the next ones, "Added" / "Removed" when done), and a bar above the buttons fills as it goes. If some fail, they're marked and **Save** retries them
@@ -16,10 +16,11 @@ A Chrome extension that adds a **Save+** button next to Like / Share on YouTube 
   - A category with nothing to show is hidden, such as one whose playlists are all starred. Only a category with no playlists at all stays, saying how to fill it, so it can still be renamed or deleted.
   - With Categories off, the grid is one list again, with each playlist's category name on its tile.
   - Categories sync like the settings. `bridge.js` keeps each in its own sync storage item (`cat:<id>`, with its name, color, position and playlist ids), because one item holds at most 8 KB.
-- **Keyboard shortcut**: **Alt+Shift+S** opens the grid for the video, and closes it again. The popup shows the current shortcut, and **Change** opens the browser's shortcuts page (`chrome://extensions/shortcuts`, or Firefox's add-ons page), where it can be set to anything else.
+- **Shorts**: Save+ is a round button right under YouTube's own Save, in YouTube's colors there (in a low window, beside it). You can swipe on while it saves.
+- **Keyboard shortcut**: **Alt+Shift+S** opens the grid for the video or Short, and closes it again. The popup shows the current shortcut, and **Change** opens the browser's shortcuts page (`chrome://extensions/shortcuts`, or Firefox's add-ons page), where it can be set to anything else.
 - Search box to filter (`Enter` toggles the top match, `Ctrl+Enter` saves, `Esc` closes)
 - **Unsaved ticks** (in the popup, under Closing) picks what closing the grid does with ticks you haven't saved yet (clicking outside it, the close button or `Esc`): **Save** them in the background (the default), **Discard** them, or **Ask** first. Cancel always discards. (It replaced the switch "Ask before discarding changes" in 1.5.1: `settings.js` turns a stored "on" into Ask. Before 1.3.4 asking was the default, and settings from then move to Save.)
-- **Hide YouTube's Save button** (in the popup, off by default) hides YouTube's own Save button under the video, and its item in the ⋯ menu there when the window is narrow, leaving Save+. It's found by its icon in YouTube's data (PLAYLIST_ADD), not its label, so it works in every language; other ⋯ menus (on thumbnails) keep their Save.
+- **Hide YouTube's Save button** (in the popup, off by default) hides YouTube's own Save button under the video, and its item in the ⋯ menu there when the window is narrow, leaving Save+. It's found by its icon in YouTube's data (PLAYLIST_ADD), not its label, so it works in every language; other ⋯ menus (on thumbnails) keep their Save. On Shorts it hides Save in the column (its icon there is BOOKMARK).
 - **Save** (or `Ctrl+Enter`) closes the grid straight away and the save goes on in the background, so there's nothing to wait for. Saving also goes on in the background if you close the grid before it's done (clicking outside, the close button or `Esc`): a spinner on the Save+ button counts the playlists done (1/4, 2/4…) and turns into a check, and a short message at the bottom of the page then says what was saved, or what couldn't be. The tab has to stay open until then; leaving or reloading the page asks first.
 - Create a new playlist (saves the video to it straight away)
 - Follows YouTube's light/dark theme

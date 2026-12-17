@@ -557,8 +557,9 @@
   }
 
   function currentVideoTitle() {
-    const el = document.querySelector('ytd-watch-metadata #title h1');
-    return el?.textContent.trim() || document.title.replace(/ - YouTube$/, '');
+    // Only on a watch page: YouTube keeps the last one around, hidden, when you go on to Shorts.
+    const el = location.pathname === '/watch' ? document.querySelector('ytd-watch-metadata #title h1') : null;
+    return el?.textContent.trim() || document.title.replace(/^\(\d+\) /, '').replace(/ - YouTube$/, '');
   }
 
   // Our own dark-mode switch (html.ytms-dark), since YouTube's theme hooks keep changing:
@@ -726,7 +727,9 @@
       ),
     );
 
-    const root = h('div', { id: ROOT_ID }, dialog, menu);
+    // Focusable, so that a click on an empty part of it keeps the keyboard here: otherwise the next
+    // arrow key would go to YouTube, and on Shorts swipe to another video behind the grid.
+    const root = h('div', { id: ROOT_ID, tabindex: '-1' }, dialog, menu);
     // Close on backdrop press (mousedown, so a drag that ends outside the dialog doesn't close it).
     root.addEventListener('mousedown', (e) => {
       if (!menu.hidden && !menu.contains(e.target)) {
@@ -1521,7 +1524,10 @@
     }
   }
 
-  // ---------- the "Save+" button under the video ----------
+  // ---------- the "Save+" button: under a video, or beside a Short ----------
+
+  const YT_SAVE = 'data-ytms-yt-save'; // marks YouTube's own Save button, for hiding it (see below)
+  const SHORT_HEIGHT = 78; // a Shorts button with its name and the gap under it, like YouTube's
 
   // The visible watch-page metadata; YouTube can keep hidden copies around for other layouts.
   function watchMetadata() {
@@ -1538,30 +1544,111 @@
     return like ? { after: like } : null;
   }
 
+  // A Short's column of round buttons: beside the video, or over it in a narrow window. Each Short has
+  // a column of its own, so in the middle of a swipe there can be two: the one more in view counts.
+  function shortsColumn() {
+    let best = null;
+    let most = 0;
+    for (const column of document.querySelectorAll('reel-action-bar-view-model')) {
+      const r = column.getBoundingClientRect();
+      const shown = r.width ? Math.min(r.bottom, innerHeight) - Math.max(r.top, 0) : 0;
+      if (shown > most) {
+        most = shown;
+        best = column;
+      }
+    }
+    return best;
+  }
+
+  // YouTube's own Save in that column, by the icon its data names, so in every language.
+  function shortsSave(column) {
+    return [...column.children].find((el) => {
+      try {
+        return el.id !== BTN_ID && JSON.stringify(el.data ?? null).includes('"BOOKMARK"');
+      } catch {
+        return false;
+      }
+    }) ?? null;
+  }
+
+  // Under the video it's a pill among YouTube's; on Shorts a round one with its name under it.
+  function makeButton(short) {
+    const grid = icon(ICONS.grid);
+    grid.classList.add('ytms-i-grid');
+    const check = icon(ICONS.check);
+    check.classList.add('ytms-i-check');
+    const face = [
+      grid,
+      h('span', { class: 'ytms-prog', 'aria-hidden': 'true' }, h('span', { class: 'ytms-ring' }), h('span', { class: 'ytms-count' })),
+      check,
+    ];
+    const btn = h(
+      'button',
+      { id: BTN_ID, type: 'button', title: 'Save to multiple playlists', 'aria-label': 'Save to multiple playlists', onclick: () => openModal() },
+      ...(short ? [h('span', { class: 'ytms-face' }, ...face)] : face),
+      h('span', {}, 'Save+'),
+    );
+    btn.classList.toggle('ytms-short', short);
+    return btn;
+  }
+
   function ensureButton() {
     syncTheme();
-    let btn = document.getElementById(BTN_ID);
-    const meta = location.pathname === '/watch' ? watchMetadata() : null;
-    if (!meta) {
-      btn?.remove();
-      return;
+    const btn = document.getElementById(BTN_ID);
+    const short = location.pathname.startsWith('/shorts/');
+    const place = short ? shortsColumn() : location.pathname === '/watch' ? watchMetadata() : null;
+    if (btn && (!place || btn.classList.contains('ytms-short') !== short)) btn.remove();
+    if (!place) return;
+    const kept = btn?.isConnected ? btn : null;
+    if (short) ensureShortsButton(place, kept);
+    else ensureWatchButton(place, kept);
+  }
+
+  function ensureShortsButton(column, btn) {
+    const others = [...column.children].filter((el) => el.id !== BTN_ID);
+    const save = shortsSave(column);
+    // Right under YouTube's Save; without one, last of the buttons (the sound's picture comes after).
+    const before = save ?? others.filter((el) => el.tagName !== 'PIVOT-BUTTON-VIEW-MODEL').at(-1);
+    if (!before) return;
+    btn ??= makeButton(true);
+    if (btn.previousElementSibling !== before) before.after(btn);
+    if (saving.size && !btn.classList.contains('is-saving')) showSaving();
+    for (const el of others) if ((el === save) !== el.hasAttribute(YT_SAVE)) el.toggleAttribute(YT_SAVE, el === save);
+
+    // The colours of YouTube's own buttons there: dark on light, light on dark, or white on the video.
+    const theirs = [...column.querySelectorAll(':scope > button-view-model button')].find((el) => el.offsetWidth);
+    if (theirs) {
+      const { backgroundColor, color } = getComputedStyle(theirs);
+      const name = theirs.parentElement.querySelector(':scope > div:last-child');
+      for (const [key, value] of [['--ytms-bg', backgroundColor], ['--ytms-fg', color], ['--ytms-name', name ? getComputedStyle(name).color : color]]) {
+        if (btn.style.getPropertyValue(key) !== value) btn.style.setProperty(key, value);
+      }
     }
+
+    // In a low window there's no room for one more in the column: then it sits next to Save.
+    const tall = others.reduce((sum, el) => sum + el.offsetHeight, 0) + SHORT_HEIGHT;
+    const beside = tall > (column.parentElement?.clientHeight || Infinity);
+    const side = beside ? (column.getBoundingClientRect().right + 60 <= innerWidth ? 'right' : 'left') : '';
+    if ((btn.dataset.beside ?? '') !== side) {
+      if (side) btn.dataset.beside = side;
+      else delete btn.dataset.beside;
+    }
+  }
+
+  // Swiping back on Shorts gets stuck halfway when a button in the column being left has the focus
+  // (YouTube's own do it too), and closing the grid gives the focus back to Save+. So it lets go of it
+  // the moment you swipe.
+  function letGo(e) {
+    if (e.type === 'keydown' && !/^(Arrow(Up|Down)|Page(Up|Down))$/.test(e.key)) return;
+    const btn = document.activeElement;
+    if (btn?.id === BTN_ID && btn.classList.contains('ytms-short')) btn.blur();
+  }
+  for (const type of ['keydown', 'wheel', 'touchmove']) addEventListener(type, letGo, { capture: true, passive: true });
+
+  function ensureWatchButton(meta, btn) {
     const slot = buttonSlot(meta);
     if (!slot) return;
-    if (!btn) {
-      const grid = icon(ICONS.grid);
-      grid.classList.add('ytms-i-grid');
-      const check = icon(ICONS.check);
-      check.classList.add('ytms-i-check');
-      btn = h(
-        'button',
-        { id: BTN_ID, type: 'button', title: 'Save to multiple playlists', 'aria-label': 'Save to multiple playlists', onclick: () => openModal() },
-        grid,
-        h('span', { class: 'ytms-prog', 'aria-hidden': 'true' }, h('span', { class: 'ytms-ring' }), h('span', { class: 'ytms-count' })),
-        check,
-        h('span', {}, 'Save+'),
-      );
-    }
+    btn ??= makeButton(false);
     // Also moves a button that YouTube's re-rendering left somewhere else.
     if (slot.into && btn.parentElement !== slot.into) slot.into.append(btn);
     if (slot.after && btn.previousElementSibling !== slot.after) slot.after.after(btn);
@@ -1582,8 +1669,6 @@
   // PLAYLIST_ADD icon. In a narrow window YouTube moves Save into that menu's ⋯ list, where it's an
   // item with the same icon; that list is shared with the page's other ⋯ menus (on thumbnails, say),
   // so only the one opened from under the video is touched.
-  const YT_SAVE = 'data-ytms-yt-save';
-
   function markYouTubeSave(meta) {
     const menu = meta.querySelector('ytd-menu-renderer');
     const items = menu?.data?.flexibleItems ?? [];
@@ -1638,6 +1723,24 @@ html.ytms-dark #${BTN_ID} { background: rgba(255,255,255,.1); color: #f1f1f1; }
 html.ytms-dark #${BTN_ID}:hover { background: rgba(255,255,255,.2); }
 #${BTN_ID} svg { width: 24px; height: 24px; fill: currentColor; }
 
+/* On Shorts: round, with its name under it, like YouTube's in that column. Its colours are theirs
+   (content.js reads them), so it fits beside the video and on top of it. */
+#${BTN_ID}.ytms-short, html.ytms-dark #${BTN_ID}.ytms-short {
+  flex-direction: column !important; align-self: center !important; justify-content: flex-start; gap: 4px;
+  width: 48px !important; height: 70px; margin: 0 0 8px; padding: 0; border-radius: 0; background: none;
+  color: var(--ytms-name, inherit); font: 400 12px/18px Roboto, Arial, sans-serif;
+}
+#${BTN_ID} .ytms-face {
+  display: grid; place-items: center; flex: none; width: 48px; height: 48px; border-radius: 50%;
+  background: var(--ytms-bg, rgba(0,0,0,.05)); color: var(--ytms-fg, currentColor);
+}
+#${BTN_ID}.ytms-short:hover .ytms-face { box-shadow: inset 0 0 0 24px color-mix(in srgb, currentColor 10%, transparent); }
+#${BTN_ID}.ytms-short:focus-visible { outline: none; }
+#${BTN_ID}.ytms-short:focus-visible .ytms-face { outline: 2px solid currentColor; outline-offset: 2px; }
+/* No room for one more: beside YouTube's Save, taking no height of its own. */
+#${BTN_ID}.ytms-short[data-beside] { height: 0; margin: 0; overflow: visible; transform: translate(56px, -78px); }
+#${BTN_ID}.ytms-short[data-beside="left"] { transform: translate(-56px, -78px); }
+
 /* Saving in the background: a spinning circle in place of the icon with the count inside it
    ("1/4"), then a check. 28px, held to the icon's 24px of width so the button doesn't grow. */
 #${BTN_ID} .ytms-prog, #${BTN_ID} .ytms-i-check { display: none; }
@@ -1680,7 +1783,7 @@ html.ytms-lock, html.ytms-lock body { overflow: hidden !important; }
   --danger: #cc0000;
   position: fixed; inset: 0; z-index: 2147483000;
   display: flex; align-items: center; justify-content: center;
-  padding: 24px; box-sizing: border-box; background: rgba(0,0,0,.55);
+  padding: 24px; box-sizing: border-box; background: rgba(0,0,0,.55); outline: none;
   font: 400 14px/20px Roboto, Arial, sans-serif; color: var(--fg);
 }
 html.ytms-dark #${ROOT_ID} {
@@ -1970,7 +2073,8 @@ ${Object.entries(CAT_COLORS).map(([name, [light, dark]]) => `#${ROOT_ID} .cat-${
     }, 300);
   };
   const observer = new MutationObserver(schedule);
-  observer.observe(document.documentElement, { childList: true, subtree: true });
+  // "dark" on <html>: the theme can change without a reload, and the button's colours go with it.
+  observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['dark'] });
   document.addEventListener('yt-navigate-finish', schedule);
   schedule();
 
